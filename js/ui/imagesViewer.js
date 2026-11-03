@@ -1284,6 +1284,12 @@ var slideshowid;
         if (caption && caption.draw) {
             caption.draw(n);
         }
+
+        if (_pdfSeen) {
+            _pdfSeen = false;
+            $('#pdfpreviewdiv1', $overlay).remove();
+        }
+
         $('.viewer-error, #pdfpreviewdiv1, #docxpreviewdiv1, #xlsxpreviewdiv1', $overlay).addClass('hidden');
         $('.viewer-progress', $overlay).addClass('vo-hidden');
 
@@ -2416,6 +2422,7 @@ var slideshowid;
     // a method to fetch scripts and files needed to run pdfviewer
     // and then excute them on iframe element [#pdfpreviewdiv1]
     function prepareAndViewPdfViewer(data) {
+        const slideId = slideshowid;
         const signal = tryCatch(() => {
             const elm = document.getElementById('pdfpreviewdiv1');
             elm.classList.remove('hidden');
@@ -2436,6 +2443,10 @@ var slideshowid;
         }
 
         require('pdfviewer', ['pdfjs2', 'pdfviewerjs'], 'pdfviewercss').then((myPage) => {
+            if (slideId !== slideshowid) {
+                return;
+            }
+
             const id = 'pdfpreviewdiv1';
             const pdfIframe = document.getElementById(id);
             const newPdfIframe = document.createElement('iframe');
@@ -2464,7 +2475,10 @@ var slideshowid;
             doc.write(myPage);
             doc.addEventListener('pdfjs-webViewerInitialized.meganz', function ack() {
                 doc.removeEventListener('pdfjs-webViewerInitialized.meganz', ack);
-                queueMicrotask(signal);
+
+                if (slideId === slideshowid) {
+                    queueMicrotask(signal);
+                }
             });
             doc.close();
             _pdfSeen = true;
@@ -2472,6 +2486,7 @@ var slideshowid;
     }
 
     function prepareAndViewDocxViewer(data) {
+        const slideId = slideshowid;
         const signal = tryCatch(() => {
             const elem = document.getElementById('docxpreviewdiv1');
             elem.classList.remove('hidden');
@@ -2489,6 +2504,10 @@ var slideshowid;
         }
 
         require('docxviewer', ['jszip_js', 'docxpreview_js', 'docxviewer_js'], 'docxviewercss').then((myPage) => {
+            if (slideId !== slideshowid) {
+                return;
+            }
+
             const id = 'docxpreviewdiv1';
             const iframe = document.getElementById(id);
             const newIframe = document.createElement('iframe');
@@ -2517,7 +2536,10 @@ var slideshowid;
             doc.write(myPage);
             doc.addEventListener('docxviewerready', function ready() {
                 doc.removeEventListener('docxviewerready', ready);
-                queueMicrotask(signal);
+
+                if (slideId === slideshowid) {
+                    queueMicrotask(signal);
+                }
             });
             doc.addEventListener('docxviewererror', (ev) => {
                 const { data } = ev;

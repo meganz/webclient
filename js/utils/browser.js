@@ -375,14 +375,17 @@ function browserdetails(useragent) {
     else if (useragent.indexOf('megasync') > 0) {
         icon = 'mega.png';
         browser = 'Desktop app';
+        displayName = l && l[1626];
     }
     else if (useragent.indexOf('megacmd') > 0) {
         icon = 'mega.png';
         browser = 'MEGAcmd';
+        displayName = 'MEGA CMD';
     }
     else if (useragent.indexOf(' megaandroid/') === 0 || useragent.indexOf(' megaios/') === 0) {
         icon = 'mega.png';
         browser = 'MEGA App';
+        displayName = l && l.session_client_mobile_app;
     }
     else if (useragent.indexOf('msie') > 0
         || useragent.indexOf('trident') > 0) {
@@ -441,10 +444,16 @@ function browserdetails(useragent) {
         displayName = 'Edge (WebView)';
     }
 
-    // Translate "%1 on %2" to "Chrome on Windows"
+    details.isExtension = current && is_extension || useragent.includes('megext');
+
+    // Translate "%1 on %2" to "Chrome on Windows", or "Extension for %1 on %2" if using one of our extensions
     if ((os) && (browser)) {
+        let nameKey = 7684;
+        if (details.isExtension) {
+            nameKey = useragent.startsWith(' megextpwm') ? 'session_client_pwm_ext' : 'session_client_ext';
+        }
         name = (brand || browser) + ' on ' + os;
-        nameTrans = String(l && l[7684]).replace('%1', displayName || brand || browser).replace('%2', os);
+        nameTrans = String(l && l[nameKey]).replace('%1', displayName || brand || browser).replace('%2', os);
     }
     else if (os) {
         name = os;
@@ -483,9 +492,6 @@ function browserdetails(useragent) {
 
     // Determine if the OS is 64bit
     details.is64bit = /\b(WOW64|x86_64|Win64|intel mac os x 10.(9|\d{2,}))/i.test(useragent);
-
-    // Determine if using a browser extension
-    details.isExtension = (current && is_extension || useragent.indexOf('megext') > -1);
 
     // Determine device is ARM machine
     details.isARM = /\barmv?[4-8]+l?\b/.test(useragent);

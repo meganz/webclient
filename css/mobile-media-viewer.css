@@ -1,7 +1,15 @@
 /* Media viewer - Common styles */
 
+.mobile .media-viewer {
+    background: var(--mobile-page-background);
+}
+
 .mobile .media-viewer .content {
     min-height: 200px;
+}
+
+.mobile .media-viewer > section.content {
+    background: var(--surface-black);
 }
 
 .mobile .media-viewer button {
@@ -99,6 +107,11 @@
         -webkit-line-clamp: 2;
         word-break: break-all;
     }
+}
+
+.mobile #fmholder #xlsxpreviewdiv1 {
+    margin-top: 0;
+    height: 100%;
 }
 
 .mobile .media-viewer-container.video footer .slideshow-button,

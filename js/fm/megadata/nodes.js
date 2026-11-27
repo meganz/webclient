@@ -2328,8 +2328,6 @@ MegaData.prototype.onRenameUIUpdate = function(itemHandle, newItemName) {
             delay('render:path_breadcrumbs', () => this.renderPathBreadcrumbs());
         }
 
-        mega.fileRequest.onRename(itemHandle, newItemName);
-
         // update file versioning dialog if the name of the versioned file changes.
         if (!n.t && n.tvf > 0) {
             fileversioning.updateFileVersioningDialog(itemHandle);

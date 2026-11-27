@@ -260,6 +260,7 @@ MegaData.prototype.addWebDownload = function(n, z, preview, zipname) {
     var zipsize = 0;
     var entries = [];
     let quiet = false;
+    const zipNames = new Set();
 
     if (!preview && !z && (dlMethod === MemoryIO || dlMethod === WritableFileStreamIO)) {
         var nf = [], cbs = [];
@@ -390,6 +391,15 @@ MegaData.prototype.addWebDownload = function(n, z, preview, zipname) {
             onDownloadError: this.dlerror.bind(this),
             onDownloadStart: this.dlstart.bind(this)
         };
+
+        if (z) {
+            // same-name entries (also differing only in case) would overwrite each other when the ZIP is extracted
+            entry.n = M.getSafeName(entry.n);
+            while (zipNames.has(`${entry.p}${entry.n}`.toLowerCase())) {
+                entry.n = fileconflict.getNewName(entry.n);
+            }
+            zipNames.add(`${entry.p}${entry.n}`.toLowerCase());
+        }
 
         if (self.dlpage_ph) {
             entry.ph = dlpage_ph;

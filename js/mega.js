@@ -1471,6 +1471,7 @@ scparser.$add('u', function(a) {
                 }
                 if (oldattr.name !== n.name) {
                     M.onRenameUIUpdate(n.h, n.name);
+                    mega.fileRequest.onRename(n.h, n.name);
                 }
                 if (M.dyh) {
                     M.dyh('check-node-update', n, oldattr);

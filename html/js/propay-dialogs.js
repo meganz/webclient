@@ -868,6 +868,9 @@ var voucherDialog = {
         // Hide the loading animation
         pro.propay.hideLoadingOverlay();
 
+        // Also set by psts, which needs the FM opened
+        pro.membershipPlansCacheStale = true;
+
         // Show the success
         voucherDialog.$backgroundOverlay.removeClass('hidden').addClass('payment-dialog-overlay');
         voucherDialog.$successOverlay.removeClass('hidden');
@@ -3063,6 +3066,9 @@ var addressDialog = {
             pro.usedDiscountCode = pro.propay.discountInfo.dc;
         }
 
+        // Also set by psts, which needs the FM opened
+        pro.membershipPlansCacheStale = true;
+
         if (fminitialized) {
             pro.getTargetedDiscountInfo().then((dcis) => {
                 mega.ui.header.showTargetedDiscountButton(dcis);
@@ -4439,6 +4445,9 @@ var cardDialog = {
         cardDialog.$failureOverlay.addClass('hidden');
         cardDialog.$loadingOverlay.addClass('hidden');
         cardDialog.$dialog.removeClass('active').addClass('hidden');
+
+        // Also set by psts, which needs the FM opened
+        pro.membershipPlansCacheStale = true;
 
         // Get the selected Pro plan details
         var proNum = pro.propay.selectedProPackage[1];

@@ -602,6 +602,9 @@ var redeem = {
             u_attr.p = window.bCreatedVoucher ? 100 : vd.proNum;
         }
 
+        // No psts for a redemption, and psts needs the FM opened
+        pro.membershipPlansCacheStale = true;
+
         // If the user just signed up or Business account, redirect to the app onboarding
         if (signup || (u_type === 3 && vd.businessmonths && vd.proNum === pro.ACCOUNT_LEVEL_BUSINESS)) {
             sessionStorage.voucherData = JSON.stringify(vd);
@@ -1108,7 +1111,15 @@ var redeem = {
             self.getVoucherData(code)
                 .then(function(data) {
                     var redeem = function() {
-                        api.req({a: 'uavr', v: code}).then(({result: res}) => resolve({res, data})).catch(reject);
+                        api.req({a: 'uavr', v: code})
+                            .then(({result: res}) => {
+                                // Redeemed into a plan, with no psts
+                                if (data.promotional) {
+                                    pro.membershipPlansCacheStale = true;
+                                }
+                                resolve({res, data});
+                            })
+                            .catch(reject);
                     };
 
                     if (data.promotional) {

@@ -329,8 +329,9 @@ var pro = {
         loadedCallback = loadedCallback || function() { };
 
         // membershipPlansCacheStale: an out-of-band utqa (business) has flipped pro.taxInfo
-        // since the last full fetch, so the cached plan arrays no longer match.
-        if (!force && !pro.membershipPlansCacheStale && pro.membershipPlans.length > 0
+        // since the last full fetch, or a purchase may have changed the offers.
+        // A discount can end at any moment, so a discounted result is always refetched.
+        if (!force && !pro.membershipPlansCacheStale && !pro.anyDiscount && pro.membershipPlans.length > 0
             && !(!pro.lastLoginStatus && u_type > 0)) {
             loadedCallback();
         }

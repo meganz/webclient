@@ -600,38 +600,50 @@ a.is-sensitive img {
 /* Folder icon label filters */
 body:not(.no-lbl-colour) .folder.red .item-type-icon-90,
 body:not(.no-lbl-colour) .folder.red .item-type-icon,
-body:not(.no-lbl-colour) .icon-lbl-1 {
+body:not(.no-lbl-colour) .icon-lbl-1,
+body:not(.no-lbl-colour) .nw-fm-tree-item .icon-lbl-1::before {
     filter: saturate(62%) hue-rotate(-62deg) brightness(69%) contrast(200%);
 }
 body:not(.no-lbl-colour) .folder.orange .item-type-icon-90,
 body:not(.no-lbl-colour) .folder.orange .item-type-icon,
-body:not(.no-lbl-colour) .icon-lbl-2 {
+body:not(.no-lbl-colour) .icon-lbl-2,
+body:not(.no-lbl-colour) .nw-fm-tree-item .icon-lbl-2::before {
     filter: saturate(135%) hue-rotate(-34deg) brightness(85%) contrast(128%);
 }
 body:not(.no-lbl-colour) .folder.yellow .item-type-icon-90,
 body:not(.no-lbl-colour) .folder.yellow .item-type-icon,
-body:not(.no-lbl-colour) .icon-lbl-3 {
+body:not(.no-lbl-colour) .icon-lbl-3,
+body:not(.no-lbl-colour) .nw-fm-tree-item .icon-lbl-3::before {
     filter: saturate(60%) hue-rotate(6deg) brightness(105%) contrast(115%);
 }
 body:not(.no-lbl-colour) .folder.green .item-type-icon-90,
 body:not(.no-lbl-colour) .folder.green .item-type-icon,
-body:not(.no-lbl-colour) .icon-lbl-4 {
+body:not(.no-lbl-colour) .icon-lbl-4,
+body:not(.no-lbl-colour) .nw-fm-tree-item .icon-lbl-4::before {
     filter: saturate(210%) hue-rotate(100deg) brightness(96%) contrast(80%);
 }
 body:not(.no-lbl-colour) .folder.blue .item-type-icon-90,
 body:not(.no-lbl-colour) .folder.blue .item-type-icon,
-body:not(.no-lbl-colour) .icon-lbl-5 {
+body:not(.no-lbl-colour) .icon-lbl-5,
+body:not(.no-lbl-colour) .nw-fm-tree-item .icon-lbl-5::before {
     filter: saturate(100%) hue-rotate(147deg) brightness(82%) contrast(145%);
 }
 body:not(.no-lbl-colour) .folder.purple .item-type-icon-90,
 body:not(.no-lbl-colour) .folder.purple .item-type-icon,
-body:not(.no-lbl-colour) .icon-lbl-6 {
+body:not(.no-lbl-colour) .icon-lbl-6,
+body:not(.no-lbl-colour) .nw-fm-tree-item .icon-lbl-6::before {
     filter: saturate(65%) hue-rotate(-101deg) brightness(70%) contrast(155%);
 }
 body:not(.no-lbl-colour) .folder.grey .item-type-icon-90,
 body:not(.no-lbl-colour) .folder.grey .item-type-icon,
-body:not(.no-lbl-colour) .icon-lbl-7 {
+body:not(.no-lbl-colour) .icon-lbl-7,
+body:not(.no-lbl-colour) .nw-fm-tree-item .icon-lbl-7::before {
     filter: saturate(10%) hue-rotate(178deg) brightness(69%) contrast(115%);
+}
+
+/* Filter only folder icon not any text in the tree item */
+body:not(.no-lbl-colour) .nw-fm-tree-item .nw-fm-tree-folder {
+    filter: unset;
 }
 
 /* Only for plain folder icon currently. May be extended in future */

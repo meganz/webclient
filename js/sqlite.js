@@ -1153,6 +1153,9 @@
 
         async search(term, filters) {
 
+            // @todo sqlite needs to either have a pre-folded column for searching or some other approach.
+            //   mega.intl.fold() based searches in memory mode can match more that this e.g: \u00C9moji (accented E)
+            //   That won't match against a file with the same name as LOWER() is ASCII only (nor will emoji).
             let where = 'LOWER(name) LIKE ? ESCAPE \'/\'';
             const bind = [
                 `%${String(term).toLowerCase().replace(/\s+/g, '*').replace(/[%/_]/g, '/$&').replace(/\*/g, '%')}%`
@@ -1182,6 +1185,7 @@
         }
 
         async suggest(term, max, path, filter) {
+            // @todo same considerations as search() above
             const where = ['LOWER(name) LIKE ? ESCAPE \'/\'', 'p != ?'];
             const bind = [`%${String(term).toLowerCase()
                 .replace(/\s+/g, '*').replace(/[%/_]/g, '/$&').replace(/\*/g, '%')}%`, M.RubbishID];

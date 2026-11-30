@@ -56,6 +56,33 @@ lazy(mega, 'intl', function _() {
         return this.collator.compare(a, b);
     };
 
+    const foldMap = freeze({
+        '\u00e6': 'ae', // ae ligature
+        '\u00c6': 'AE', // AE ligature
+        '\u00f8': 'o',  // o with stroke
+        '\u00d8': 'O',  // O with stroke
+        '\u00df': 'ss', // sharp s
+        '\u00fe': 'p',  // thorn
+        '\u0111': 'd',  // d with stroke
+        '\u0110': 'D',  // D with stroke
+        '\u0131': 'i',  // dotless i
+        '\u0142': 'l',  // l with stroke
+        '\u0153': 'oe', // oe ligature
+        '\u0152': 'OE', // OE ligature
+        '\u0259': 'e'   // schwa
+    });
+    const foldExp = RegExp(`[${Object.keys(foldMap).join('')}]`, 'g');
+    const markExp = /[\u0300-\u036f]/g;
+
+    /** @function mega.intl.fold */
+    ns.fold = value => {
+        const str = String(value || '');
+        if (!str || !str.normalize) {
+            return str;
+        }
+        return str.normalize('NFD').replace(markExp, '').replace(foldExp, ch => foldMap[ch]);
+    };
+
     /** @function mega.intl.reset */
     ns.reset = function() {
         delete mega.intl;

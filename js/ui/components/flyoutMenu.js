@@ -584,26 +584,7 @@ class MegaFlyoutMenu extends MegaComponent {
 ((mega) => {
     'use strict';
 
-    const normalizeStr = (str) => {
-        str = String(str || '').toLowerCase();
-        if (str && str.normalize) {
-            return str.normalize('NFD')
-                .replace(/[\u0300-\u036f]/g, '')
-                .replace(/\u00f8/g, 'o')
-                .replace(/\u00d8/g, 'O')
-                .replace(/\u00e6/g, 'ae')
-                .replace(/\u00c6/g, 'AE')
-                .replace(/\u0259/g, 'e')
-                .replace(/\u0152/g, 'OE')
-                .replace(/\u0153/g, 'oe')
-                .replace(/\u00df/g, 'ss')
-                .replace(/[\u0131\u0142]/g, 'l')
-                .replace(/\u0111/g, 'd')
-                .replace(/\u0110/g, 'D')
-                .replace(/\u00fe/g, 'p');
-        }
-        return str;
-    };
+    const normalizeStr = (str) => mega.intl.fold(String(str || '').toLowerCase());
 
     let $$dialogRoot = null;
     let dialogPlacer = null;

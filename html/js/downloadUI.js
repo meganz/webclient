@@ -753,7 +753,6 @@ lazy(mega.ui, 'dlPage', () => {
             this.appWgDismissed = false;
 
             forceBrowserDl = forceBrowserDl
-                || MemoryIO.use(dl_node.s)
                 || Object(previews[dlpage_ph]).full
                 || dlResumeInfo && dlResumeInfo.byteLength === fdl_filesize;
 

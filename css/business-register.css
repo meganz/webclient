@@ -580,6 +580,23 @@
     display: block;
     margin-top: 20px;
 }
+.main-mid-pad.bus-repay .revert-to-free-info.small-view-btn {
+    display: none;
+}
+.main-mid-pad.bus-repay .revert-to-free-info {
+    display: block;
+    margin-top: 20px;
+    box-sizing: border-box;
+    padding: 2px;
+    border-radius: 4px;
+    text-align: center;
+    white-space: normal;
+    text-overflow: ellipsis;
+    border: 1px solid var(--banner-border-error);
+    background: var(--banner-background-error);
+    font: var(--text-body1);
+    color: var(--banner-text-error);
+}
 .main-mid-pad.bus-repay .row-wrapper {
     padding-bottom: 16px;
     display: flex;
@@ -802,6 +819,10 @@
         display: inline-block;
     }
     .revert-to-free-btn.small-view-btn {
+        display: block;
+        margin: 0 auto 20px;
+    }
+    .revert-to-free-info.small-view-btn {
         display: block;
         margin: 0 auto 20px;
     }

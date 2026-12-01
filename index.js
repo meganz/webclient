@@ -1398,7 +1398,7 @@ function init_page() {
             pro.propay.init();
         }
         else {
-            pro.proplan2.initPage();
+            pro.proplan2.initPage().catch(tell);
         }
     }
     else if (page.substr(0, 7) === 'payment') {

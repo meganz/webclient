@@ -344,8 +344,8 @@ pro.propay = {
     },
 
     /**
-     * Whether the purchase in flight charges the saved card, i.e. the utc call carries extra.pmid
-     * @returns {Boolean} True when the saved card is the selected payment method
+     * Whether the saved card is selected now (a Stripe sale started now sends its pmid)
+     * @returns {Boolean} True when the saved card is selected and no payment button is in use
      */
     usedSavedCard() {
         'use strict';
@@ -515,8 +515,9 @@ pro.propay = {
     * Process results from the API User Transaction Complete call
     * @param {Object|Number} utcResult The results from the UTC call or a negative number on failure
     * @param {String} saleId The sale ID
+    * @param {Boolean} [savedCardSale] Whether the utc call sent the saved card's pmid
     */
-    async processUtcResults(utcResult, saleId) {
+    async processUtcResults(utcResult, saleId, savedCardSale) {
         'use strict';
 
         this.sca = utcResult.sca ? {utcResult, saleId} : false;
@@ -532,7 +533,7 @@ pro.propay = {
         // If the payment fails the welcome dialog will check if the user has a pro plan, and as such should still
         // work as expected.
         if (!welDlgAttr) {
-            mega.attr.set('welDlg', 1, -2, true);
+            mega.attr.set('welDlg', 1, -2, true).catch(dump);
         }
 
         pro.propay.setContinuebuttonText();
@@ -598,7 +599,7 @@ pro.propay = {
 
             case addressDialog.gatewayId_stripe:
                 if (!this.sca) {
-                    addressDialog.processUtcResult(utcResult, true, saleId);
+                    addressDialog.processUtcResult(utcResult, true, saleId, savedCardSale);
                 }
                 break;
         }
@@ -649,6 +650,9 @@ pro.propay = {
         }
 
         this.skItems.continueBtn.startLoad('purchase');
+
+        // The card choice as this sale starts (saved card id or false); it can change while uts/utc are in flight
+        const savedCardId = this.usedSavedCard() && this.savedCard.id;
 
         // TODO: Show inline loading dialog for stripe and bitcoin
 
@@ -792,8 +796,8 @@ pro.propay = {
                 pro.lastPaymentProviderId = addressDialog.gatewayId_stripe;
 
                 // Do not set pmid if user is not using a saved card
-                if (this.usedSavedCard()) {
-                    extra.pmid = this.savedCard.id;
+                if (savedCardId) {
+                    extra.pmid = savedCardId;
                 }
                 if (!this.currentGateway.supportsRecurring) {
                     extra.recurring = false;
@@ -804,7 +808,7 @@ pro.propay = {
             return true;
         };
 
-        // Set once the utc call carries a pmid, so the catch below can confirm a reported failure
+        // Set once the utc call carries a pmid, so a reported failure can be confirmed
         let savedCardSaleId = null;
 
         // Setup the 'uts' API request
@@ -815,6 +819,12 @@ pro.propay = {
                     if (d) {
                         console.warn('Gateway was changed during loading, do not proceed');
                     }
+                    return;
+                }
+
+                if ((this.usedSavedCard() && this.savedCard.id) !== savedCardId) {
+                    pro.log('sendPurchaseToApi: card choice changed during uts, sale dropped');
+                    this.skItems.continueBtn.endLoad('purchase');
                     return;
                 }
 
@@ -885,7 +895,13 @@ pro.propay = {
                         addressDialog.closeStripeWidget();
                         return;
                     }
-                    this.processUtcResults(result, saleId).then(() => {
+                    // EUR 0 is a completed sale, so it still shows its result
+                    if (!savedCardId && this.usedSavedCard() && result.EUR !== 0) {
+                        pro.log('sendPurchaseToApi: saved card chosen during utc, card form not loaded');
+                        this.skItems.continueBtn.endLoad('purchase');
+                        return;
+                    }
+                    return this.processUtcResults(result, saleId, !!savedCardSaleId).then(() => {
                         const shouldEndLoading = [
                             bitcoinDialog.gatewayId,
                             cardDialog.gatewayId,
@@ -896,16 +912,23 @@ pro.propay = {
                         if (shouldEndLoading.includes(pro.lastPaymentProviderId)) {
                             this.skItems.continueBtn.endLoad('purchase');
                         }
-                        eventlog(501135, JSON.stringify({
-                            gateway: pro.propay.currentGateway.gatewayName,
-                            loadingTime: Math.round(performance.now() - startTime)
-                        }));
-
+                        // Null when propay was re-entered while the result was handled
+                        if (pro.propay.currentGateway) {
+                            eventlog(501135, JSON.stringify({
+                                gateway: pro.propay.currentGateway.gatewayName,
+                                loadingTime: Math.round(performance.now() - startTime)
+                            }));
+                        }
                     });
                 });
             })
             .catch((ex) => {
 
+                if (!savedCardId && this.usedSavedCard()) {
+                    pro.log('sendPurchaseToApi: new-card sale failed after saved card chosen, error dropped', ex);
+                    this.skItems.continueBtn.endLoad('purchase');
+                    return;
+                }
                 if (savedCardSaleId) {
                     return addressDialog.recoverSavedCardSale(savedCardSaleId)
                         .catch(() => {
@@ -2469,6 +2492,13 @@ pro.propay = {
 
             this.useSavedCard = selected === 'saved';
 
+            // A card typed into Add card must not stay in the page once the saved card is chosen
+            if (this.useSavedCard) {
+                addressDialog.closeStripeWidget();
+                // The removed form can no longer post the loading end that releases Subscribe
+                this.skItems.continueBtn.endLoad('purchase');
+            }
+
             this.updatePayment();
         });
 
@@ -3146,6 +3176,10 @@ pro.propay = {
                 pro.propay.showLoadingOverlay('processing');
                 addressDialog.validateAndPay(pro.propay.initBillingInfo, false, true);
 
+                // Without a payment button the API charges the saved card, so no iframe in the page may submit too
+                if (this.usedSavedCard()) {
+                    return;
+                }
             }
             const iframe = document.getElementById('stripe-widget');
             if (iframe && iframe.contentWindow) {
@@ -4141,6 +4175,11 @@ pro.propay = {
         return api.screq(rftRequest).then(({result}) => {
             if (this.currentGateway.gatewayId !== addressDialog.gatewayId_stripe) {
                 console.warn('Payment type changed during loading');
+                return;
+            }
+            if (!extra.pmid && this.usedSavedCard()) {
+                pro.log('redeemFreeTrial: saved card chosen during rft, card form not loaded');
+                this.skItems.continueBtn.endLoad('purchase');
                 return;
             }
             // EEXIST inside url means trial already used; on utc/uts it means discount already redeemed.

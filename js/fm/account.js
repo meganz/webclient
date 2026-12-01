@@ -2327,16 +2327,6 @@ accountUI.security = {
             var sessionId = el[6];
             var status = '<span class="status-label green">' + l[7665] + '</span>';    // Current
 
-            // Show if using an extension e.g. "Firefox on Linux (+Extension)"
-            if (browser.isExtension) {
-                if (el[2].startsWith('MEGEXTPWM')) {
-                    browserName += ' (MEGA Pass Ext)';
-                }
-                else {
-                    browserName += ' (+' + l[7683] + ')';
-                }
-            }
-
             // If not the current session
             if (!currentSession) {
                 if (activeSession) {

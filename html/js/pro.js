@@ -2110,6 +2110,15 @@ lazy(pro, 'filter', () => {
                     pro.ACCOUNT_LEVEL_PRO_FLEXI
                 ]),
 
+            // includesFeature: 12, 13, 4, 1, 2, 3, 101 - plans bought via propay_X that include MEGA VPN and MEGA Pass
+            // Excludes mini plans, which act as non-Pro
+            includesFeature:
+                new Set([
+                    pro.ACCOUNT_LEVEL_BASIC, pro.ACCOUNT_LEVEL_ESSENTIAL, pro.ACCOUNT_LEVEL_PRO_LITE,
+                    pro.ACCOUNT_LEVEL_PRO_I, pro.ACCOUNT_LEVEL_PRO_II, pro.ACCOUNT_LEVEL_PRO_III,
+                    pro.ACCOUNT_LEVEL_PRO_FLEXI
+                ]),
+
             s4Support:
                 new Set([
                     pro.ACCOUNT_LEVEL_PRO_LITE, pro.ACCOUNT_LEVEL_PRO_I,

@@ -273,7 +273,8 @@ var dlmanager = {
 
     /**
      * @param {Object|*} [n] see {@link WritableFileStreamIO.showPicker}
-     * @returns {Promise<*>} any
+     * @returns {Promise<Boolean|Number|FileSystemFileHandle|FileSystemDirectoryHandle>}
+     *              false: not opened; -1: in-memory download suitable; filesystem handle
      */
     async showFSAPicker(n) {
         'use strict';
@@ -284,6 +285,10 @@ var dlmanager = {
         }
 
         if (n) {
+            if (MemoryIO.use(n.s)) {
+
+                return -1;
+            }
             if (!WritableFileStreamIO.usable) {
 
                 return false;

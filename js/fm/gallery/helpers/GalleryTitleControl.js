@@ -36,8 +36,7 @@ lazy(mega.gallery, 'GalleryTitleControl', () => {
 
             if (this.isClickable) {
                 this._filterSection = section;
-                this.initMenu();
-                this.resetItemOptions();
+                this.mediaLink = mega.ui.topmenu.menuNode.querySelector('.media');
             }
         }
 
@@ -69,8 +68,8 @@ lazy(mega.gallery, 'GalleryTitleControl', () => {
                 this.el.classList.add('cursor-pointer');
                 this.attachCaret();
 
-                this.attachEvent('click', () => {
-                    this.toggleMenu();
+                this.attachEvent('click', ev => {
+                    this.toggleMenu(ev);
                     eventlog(501092);
                 });
             }
@@ -79,13 +78,6 @@ lazy(mega.gallery, 'GalleryTitleControl', () => {
                 this.detachCaret();
                 this.disposeEvent('click');
             }
-        }
-
-        /**
-         * @type {String}
-         */
-        get allItemsTitle() {
-            return l.gallery_all_locations;
         }
 
         /**
@@ -142,7 +134,6 @@ lazy(mega.gallery, 'GalleryTitleControl', () => {
                 )();
             }
 
-            this._menu.ignorePageNavigationOnce = true;
             M.openFolder(location, true);
         }
 
@@ -190,139 +181,94 @@ lazy(mega.gallery, 'GalleryTitleControl', () => {
             }
         }
 
-        resetItemOptions() {
-            this.mediaLink = mega.ui.topmenu.menuNode.querySelector('.media');
+        toggleMenu(ev) {
+            ev.stopPropagation();
 
-            this._menu.options = [
-                {
-                    label: l.show_items_from
-                },
-                {
-                    label: this.allItemsTitle,
-                    click: () => {
-                        this.openLocationFolder(this._filterSection);
-                        eventlog(501089);
-                    },
-                    selectable: true,
-                    selected: M.currentdirid === this._filterSection
-                },
-                {
-                    label: l.gallery_from_cloud_drive,
-                    click: () => {
-                        this.openLocationFolder(this.cdFolder);
-                        eventlog(501090);
-                    },
-                    selectable: true,
-                    selected: M.currentdirid === this.cdFolder
-                },
-                {
-                    label: l.gallery_camera_uploads,
-                    click: () => {
-                        this.openLocationFolder(this.cuFolder);
-                        eventlog(501091);
-                    },
-                    selectable: true,
-                    selected: M.currentdirid === this.cuFolder
-                },
-                {
-                    label: () => {
-                        const label = document.createElement('div');
-                        label.className = 'flex-1 flex flex-row items-center remember-location-pref';
+            if (mega.ui.menu.name === 'gallery-location-filter') {
+                $.hideContextMenu();
+                return;
+            }
 
-                        const span = document.createElement('span');
-                        span.className = 'flex-1';
-                        span.textContent = l.gallery_remember_location_pref;
+            $.hideContextMenu();
 
-                        const checkbox = new MCheckbox({
-                            name: 'remember_location_pref',
-                            id: 'remember-location-pref',
-                            checked: false,
-                            passive: true
-                        });
+            if (!this.menuNode) {
+                const _addItem = (text, folder, eid) => {
+                    this.items.push(new MegaButton({
+                        parentNode: this.menuNode,
+                        type: 'fullwidth',
+                        componentClassname: 'text-icon',
+                        text,
+                        onClick: () => {
+                            const selected = M.currentdirid === this[folder];
 
-                        mega.ccPrefs.getItem('web.locationPref.photos')
-                            .then((location) => {
-                                checkbox.checked = typeof location === 'string';
-                            });
-
-                        const onChange = (status) => {
-                            checkbox.disabled = true;
-
-                            tryCatch(
-                                () => {
-                                    if (status) {
-                                        this.pushNewLocationPreference(M.currentdirid);
-                                    }
-                                    else {
-                                        this.clearLocationPreference();
-                                    }
-
-                                    checkbox.disabled = false;
-                                    checkbox.checked = status;
-                                },
-                                () => {
-                                    console.warn('Could not update location preference...');
-                                }
-                            )();
-                        };
-
-                        span.onclick = () => {
-                            onChange(!checkbox.checked);
-                        };
-
-                        checkbox.onChange = (status) => {
-                            onChange(status);
-                        };
-
-                        label.appendChild(span);
-                        label.appendChild(checkbox.el);
-                        return label;
-                    },
-                    additionalClasses: 'px-6'
-                }
-            ];
-        }
-
-        initMenu() {
-            if (!this._menu) {
-                this._menu = new MMenuSelect(this.el, [], false);
-                this._menu.width = 200;
-                this._menu.onHide = () => {
-                    if (this.onResize) {
-                        window.removeEventListener('resize', this.onResize);
-                        delete this.onResize;
-                    }
+                            mega.ui.menu.hide();
+                            this.openLocationFolder(selected ? this._filterSection : this[folder]);
+                            eventlog(selected ? 501089 : eid);
+                        }
+                    }));
                 };
-            }
-        }
 
-        toggleMenu() {
-            this.initMenu();
-            this._menu.toggle();
-            const rtl = document.body.classList.contains('rtl');
-            if (this._menu.isShowing && rtl && !this.onResize) {
-                this.onResize = SoonFc(90, () => {
-                    let { x, bottom, width } = this.el.getBoundingClientRect();
-                    bottom += MContextMenu.offsetVert;
-                    x += width;
-                    this._menu.setPositionByCoordinates(x, bottom);
+                this.menuNode = document.createElement('div');
+                this.menuNode.className = 'gallery-filter-dropdown';
+                mCreateElement('span', {'class': 'layout-label'}, this.menuNode).textContent = l.file_location_label;
+                this.items = [];
+
+                _addItem(l.gallery_from_cloud_drive, 'cdFolder', 501090);
+                _addItem(l.gallery_camera_uploads, 'cuFolder', 501091);
+
+                mCreateElement('div', {'class': 'horizontal-divider'}, this.menuNode);
+
+                this.rememberBtn = new MegaButton({
+                    parentNode: this.menuNode,
+                    type: 'fullwidth',
+                    componentClassname: 'text-icon',
+                    text: l.gallery_remember_location_pref,
+                    rightIcon: 'sprite-fm-mono icon-check sprite-fm-mono-after icon-minimise-after select-all-checkbox',
+                    onClick: () => {
+                        const checkbox = this.rememberBtn.domNode.querySelector('.select-all-checkbox');
+                        const checked = !checkbox.classList.contains('all-selected');
+
+                        checkbox.classList.toggle('all-selected', checked);
+
+                        if (checked) {
+                            this.pushNewLocationPreference(M.currentdirid);
+                        }
+                        else {
+                            this.clearLocationPreference();
+                        }
+                    }
                 });
-                window.addEventListener('resize', this.onResize);
             }
-            else if (rtl && this.onResize) {
-                window.removeEventListener('resize', this.onResize);
-                delete this.onResize;
-            }
+
+            const check = `sprite-fm-mono icon-check-thin-outline ${MegaInteractable.iconSizesClass[24]}`;
+
+            this.items[0].rightIcon = M.currentdirid === this.cdFolder ? check : '';
+            this.items[1].rightIcon = M.currentdirid === this.cuFolder ? check : '';
+
+            mega.ccPrefs.getItem('web.locationPref.photos').then(location => {
+                this.rememberBtn.domNode.querySelector('.select-all-checkbox')
+                    .classList.toggle('all-selected', typeof location === 'string');
+            }).catch(dump);
+
+            mega.ui.menu.show({
+                name: 'gallery-location-filter',
+                classList: ['gallery-filter-menu'],
+                event: ev,
+                eventTarget: this.el,
+                contents: [this.menuNode],
+                resizeHandler: true,
+                pos: 'bottomRight'
+            });
         }
 
         hide() {
-            if (this._menu) {
-                this._menu.hide();
+            if (mega.ui.menu.name === 'gallery-location-filter') {
+                $.hideContextMenu();
             }
         }
 
         getSelectedIndex() {
-            return this._menu ? this._menu.selectedIndex : -1;
+            return M.currentdirid === this.cdFolder ? 1 : M.currentdirid === this.cuFolder ? 2 : 0;
         }
     }
 

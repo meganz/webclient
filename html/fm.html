@@ -823,6 +823,12 @@
                                 </div>
                                 <i class="sprite-fm-mono icon-chevron-down-thin-outline"></i>
                             </div>
+                            <div class="fm-filter-chip-button fm-filter-chip-datetaken">
+                                <div class="fm-filter-chip-button-text">
+                                    [$date_taken]
+                                </div>
+                                <i class="sprite-fm-mono icon-chevron-down-thin-outline"></i>
+                            </div>
                             <div class="fm-filter-reset hidden">
                                 [$filter_chip_reset]
                             </div>
@@ -847,6 +853,9 @@
                             <div class="selection-bar-col"></div>
                             <div class="spacer">&#183;</div>
                             <div class="selection-bar-size"></div>
+                            <button class="selection-bar-clear" aria-label="[$148]">
+                                <i class="sprite-fm-mono icon-dialog-close"></i>
+                            </button>
                         </div>
                         <div class="selection-links-wrapper">
                             <button class="mega-component nav-elem icon-only transparent-icon simpletip small js-statusbarbtn s4-key-download" data-simpletip="[$58]">
@@ -903,6 +912,9 @@
                             <button class="mega-component nav-elem icon-only transparent-icon simpletip small js-statusbarbtn share" data-simpletip="[$5631]">
                                 <i class="sprite-fm-mono icon-folder-users-thin-outline"></i>
                             </button>
+                            <button class="mega-component nav-elem icon-only transparent-icon simpletip small js-statusbarbtn preview" data-simpletip="[$album_play_slideshow]">
+                                <i class="sprite-fm-mono icon-play-square-thin-outline"></i>
+                            </button>
                             <button class="mega-component nav-elem icon-only transparent-icon simpletip small js-statusbarbtn manage-file-request" data-simpletip="[$file_request_dropdown_manage]">
                                 <i class="sprite-fm-mono icon-folder-arrow-02-thin-outline"></i>
                             </button>
@@ -958,21 +970,7 @@
 
                     <div id="media-section-right-controls" class="hidden">
                         <div class="gallery-tabs-bl flex flex-row gap-2 fm-filter-chips py-4 px-5 hidden">
-                            <div class="gallery-section-tabs flex flex-row items-center gap-2">
-                                <button class="gallery-tab-lnk fm-filter-chip-button gallery-tab-lnk-y years" data-folder="y">[$gallery_years]</button>
-                                <button class="gallery-tab-lnk fm-filter-chip-button gallery-tab-lnk-m months" data-folder="m">[$gallery_months]</button>
-                                <button class="gallery-tab-lnk fm-filter-chip-button gallery-tab-lnk-d days" data-folder="d">[$gallery_days]</button>
-                                <div class="vert-separator"></div>
-                                <button class="gallery-tab-lnk fm-filter-chip-button gallery-tab-lnk-a all" data-folder="a">[$gallery_all]</button>
-                            </div>
-                            <div class="gallery-section-discovery hidden">
-                                <button class="mega-button action gallery-close-discovery">
-                                    <div>
-                                        <i class="sprite-fm-mono icon-dialog-close"></i>
-                                    </div>
-                                    <span>[$gallery_exit_discovery]</span>
-                                </button>
-                            </div>
+                            <div class="gallery-section-tabs mega-component tab-group tab-slider tab-large"></div>
                         </div>
                     </div>
 
@@ -1021,6 +1019,14 @@
 
                     <div class="fm-header-grid-extra">
                         <i class="sprite-fm-mono icon-check sprite-fm-mono-after icon-minimise-after select-all-checkbox"></i>
+                        <div class="gallery-view-zoom-control">
+                            <button class="mega-component nav-elem icon-only transparent-icon zoom-out simpletip" data-simpletip="[$24927]">
+                                <i class="sprite-fm-mono icon-minus-thin-outline"></i>
+                            </button>
+                            <button class="mega-component nav-elem icon-only transparent-icon zoom-in simpletip" data-simpletip="[$24928]">
+                                <i class="sprite-fm-mono icon-plus-thin-outline"></i>
+                            </button>
+                        </div>
                     </div>
                 </div>
             </div>
@@ -2199,15 +2205,6 @@
             </div>
             <div class="gallery-view hidden" id="gallery-view">
                 <div class="gallery-view-scrolling"></div>
-
-                <div class="gallery-view-zoom-control">
-                    <button class="btn-icon zoom-out simpletip" aria-label="" data-simpletip="[$24927]">
-                        <i class="sprite-fm-mono icon-minimise"></i>
-                    </button>
-                    <button class="btn-icon zoom-in simpletip" aria-label="" data-simpletip="[$24928]">
-                        <i class="sprite-fm-mono icon-add"></i>
-                    </button>
-                </div>
 
                 <!-- Templates for Gallery list -->
                 <div class="content-row template" id="gallery-cr-template">

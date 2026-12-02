@@ -2467,6 +2467,8 @@ else if (!browserUpdate) {
 
         jsl.push({f:'css/gallery.css', n: 'gallery_css', j:2,w:5});
         jsl.push({f:'js/fm/gallery/gallery.js', n: 'fm_gallery_js', j:1});
+        jsl.push({f:'js/ui/components/scrubber.js', n: 'scrubber_js', j:1});
+        jsl.push({f:'css/components/scrubber.css', n: 'scrubber_css', j:2,w:5});
 
         // Gallery helpers
         jsl.push({f:'js/fm/gallery/helpers/GalleryTitleControl.js', n: 'fm_gallery_title_control_js', j:1});
@@ -2479,6 +2481,7 @@ else if (!browserUpdate) {
         jsl.push({f:'js/fm/gallery/helpers/GalleryEmptyDiscovery.js', n: 'fm_gallery_empty_discovery_js', j:1});
 
         jsl.push({f:'js/fm/albums/Albums.js', n: 'fm_albums_js', j:1});
+        jsl.push({f:'js/fm/albums/albums-empty.js', n: 'fm_albums_empty_js', j:1});
         jsl.push({f:'js/fm/albums/AlbumTimeline.js', n: 'fm_albums_timeline_js', j:1});
 
         jsl.push({f:'html/onboarding.html', n: 'onboarding', j:0,w:2});

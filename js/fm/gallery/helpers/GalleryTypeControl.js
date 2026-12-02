@@ -72,72 +72,63 @@ lazy(mega.gallery, 'GalleryTypeControl', () => {
             }
         }
 
-        initMenu() {
-            if (!this._menu) {
-                this._menu = new MMenuSelect(this.el, [], false);
-                this._menu.width = 200;
-                this._menu.onHide = () => {
-                    if (this.onResize) {
-                        window.removeEventListener('resize', this.onResize);
-                        delete this.onResize;
-                    }
+        toggleMenu(ev) {
+            ev.stopPropagation();
+
+            if (mega.ui.menu.name === 'gallery-type-filter') {
+                $.hideContextMenu();
+                return;
+            }
+
+            $.hideContextMenu();
+
+            if (!this.menuNode) {
+                const _addItem = (type, text, icon, eid) => {
+                    const index = this.items.length + 1;
+
+                    this.items.push(new MegaButton({
+                        parentNode: this.menuNode,
+                        type: 'fullwidth',
+                        componentClassname: 'text-icon',
+                        icon: `sprite-fm-mono icon-${icon}`,
+                        text,
+                        onClick: () => {
+                            mega.ui.menu.hide();
+                            M.openFolder(getLocation(selectedIndex === index ? 'photos' : type), true);
+                            eventlog(selectedIndex === index ? 501096 : eid);
+                        }
+                    }));
                 };
-            }
-        }
 
-        toggleMenu() {
-            if (!this._menu) {
-                this.initMenu();
-                this._menu.options = [
-                    {
-                        label: l.filter_chip_type_all,
-                        click: () => {
-                            M.openFolder(getLocation('photos'), true);
-                            eventlog(501096);
-                        },
-                        selected: true,
-                        selectable: true
-                    },
-                    {
-                        label: l.gallery_images,
-                        click: () => {
-                            M.openFolder(getLocation('images'), true);
-                            eventlog(501094);
-                        },
-                        selectable: true
-                    },
-                    {
-                        label: l.gallery_videos,
-                        click: () => {
-                            M.openFolder(getLocation('videos'), true);
-                            eventlog(501095);
-                        },
-                        selectable: true
-                    }
-                ];
+                this.menuNode = document.createElement('div');
+                this.menuNode.className = 'gallery-filter-dropdown';
+                mCreateElement('span', {'class': 'layout-label'}, this.menuNode).textContent = l[93];
+                this.items = [];
+
+                _addItem('images', l.gallery_images, 'image-01-thin-outline', 501094);
+                _addItem('videos', l.gallery_videos, 'film-thin', 501095);
             }
 
-            this._menu.selectItem(selectedIndex);
-            this._menu.toggle();
-            const rtl = document.body.classList.contains('rtl');
-            if (this._menu.isShowing && rtl && !this.onResize) {
-                this.onResize = SoonFc(90, () => {
-                    let { x, bottom, width } = this.el.getBoundingClientRect();
-                    bottom += MContextMenu.offsetVert;
-                    x += width;
-                    this._menu.setPositionByCoordinates(x, bottom);
-                });
-                window.addEventListener('resize', this.onResize);
+            for (let i = 0; i < this.items.length; i++) {
+                this.items[i].rightIcon = selectedIndex === i + 1 ?
+                    `sprite-fm-mono icon-check-thin-outline ${MegaInteractable.iconSizesClass[24]}` : '';
             }
-            else if (rtl && this.onResize) {
-                window.removeEventListener('resize', this.onResize);
-                delete this.onResize;
-            }
+
+            mega.ui.menu.show({
+                name: 'gallery-type-filter',
+                classList: ['gallery-filter-menu'],
+                event: ev,
+                eventTarget: this.el,
+                contents: [this.menuNode],
+                resizeHandler: true,
+                pos: 'bottomRight'
+            });
+
             eventlog(501093);
         }
 
         getSelectedIndex() {
-            return this._menu ? this._menu.selectedIndex : -1;
+            return selectedIndex;
         }
     }
 

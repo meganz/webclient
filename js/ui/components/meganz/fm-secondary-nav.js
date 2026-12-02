@@ -19,6 +19,9 @@ class MegaNavCard extends MegaComponent {
         });
 
         this.addClass('secondary-nav-card');
+        if (this.isAlbum) {
+            this.addClass('album');
+        }
 
         let wrapper = document.createElement('div');
         wrapper.className = 'fm-item-info-block';
@@ -56,7 +59,7 @@ class MegaNavCard extends MegaComponent {
 
         subNode = document.createElement('div');
         subNode.className = 'fm-item-badge';
-        wrapper.appendChild(subNode);
+        (this.isAlbum ? labelWrapper : wrapper).appendChild(subNode);
 
         this.domNode.appendChild(wrapper);
 
@@ -518,6 +521,10 @@ lazy(mega.ui, 'secondaryNav', () => {
                 mega.gallery.doSortAlbums(M.sortmode.n || 'ctime', -M.sortmode.d || 1);
                 return;
             }
+            if (M.gallery) {
+                mega.gallery.doSortTimeline(M.sortmode.n, -M.sortmode.d);
+                return;
+            }
             if (M.sortmode) {
                 M.doSort(M.sortmode.n || 'name', -M.sortmode.d || 1);
                 M.previousdirid = M.currentdirid; // fix for avoid deselection on sort
@@ -540,6 +547,11 @@ lazy(mega.ui, 'secondaryNav', () => {
                 if (typeof $.hideContextMenu === 'function') {
                     $.hideContextMenu();
                 }
+                return;
+            }
+            if (M.gallery) {
+                mega.gallery.doSortTimeline(colkey, M.sortmode.d);
+                $.hideContextMenu();
                 return;
             }
             M.doSort(colkey, M.sortmode.d);
@@ -601,6 +613,7 @@ lazy(mega.ui, 'secondaryNav', () => {
         'fav': l[5871],
         'label': l[17398],
         'date': l[17445],
+        'mts': l.date_taken,
         'mtime': l[94],
         'type': l[93],
         'size': l[87],
@@ -612,6 +625,7 @@ lazy(mega.ui, 'secondaryNav', () => {
 
     const colBtnTextkeys = Object.keys(colBtnsText);
     let timeAdBtn;
+    let timeMdBtn;
 
     for (let i = 0; i < colBtnTextkeys.length; i++) {
         const btn = new MegaButton({
@@ -622,10 +636,32 @@ lazy(mega.ui, 'secondaryNav', () => {
         if (colBtnTextkeys[i] === 'date') {
             timeAdBtn = btn;
         }
+        else if (colBtnTextkeys[i] === 'mtime') {
+            timeMdBtn = btn;
+        }
     }
 
+    const selectAlbums = select => {
+
+        const albums = Object.values(mega.gallery.albums.store)
+            .filter(a => a.cellEl && mega.gallery.albumIsRenderable(a));
+
+        for (let i = 0; i < albums.length; i++) {
+
+            if (select) {
+                albums[i].cellEl.selectCell();
+            }
+            else {
+                albums[i].cellEl.deselectCell();
+            }
+        }
+    };
+
     const _allAction = ev => {
-        if (selectionManager) {
+        if (M.isAlbumsPage(1)) {
+            selectAlbums(!ev.target.matches('.all-selected'));
+        }
+        else if (selectionManager) {
 
             const {container} = M.megaRender || {};
 
@@ -633,7 +669,7 @@ lazy(mega.ui, 'secondaryNav', () => {
                 container.classList.add('animate-select');
             }
 
-            if (ev.target.classList.contains('all-selected') || ev.target.classList.contains('some-selected')) {
+            if (ev.target.classList.contains('all-selected')) {
                 selectionManager.clear_selection();
                 ev.target.classList.remove('all-selected', 'some-selected');
             }
@@ -647,11 +683,23 @@ lazy(mega.ui, 'secondaryNav', () => {
     const updateColBtnText = () => {
         timeAdBtn.text = l[17445];
         colBtnsText.date = l[17445];
+        colBtnsText.mtime = M.gallery || M.isAlbumsPage(2) ? l.date_modified : l[94];
+        timeMdBtn.text = colBtnsText.mtime;
     };
 
     selectAllGrid.addEventListener('click', _allAction);
     selectAllList.forEach(chbx => {
         chbx.addEventListener('click', _allAction);
+    });
+
+    document.querySelector('.selection-status-bar .selection-bar-clear').addEventListener('click', () => {
+
+        if (M.isAlbumsPage(1)) {
+            selectAlbums(false);
+        }
+        else if (selectionManager) {
+            selectionManager.clear_selection();
+        }
     });
 
     const _filterColumns = () => {
@@ -665,6 +713,9 @@ lazy(mega.ui, 'secondaryNav', () => {
         let cols = M.columnsWidth.cloud;
         if (M.albums && M.isAlbumsPage(1)) {
             cols = mega.gallery.albumCols;
+        }
+        else if (M.gallery || M.albums) {
+            cols = mega.gallery.sortCols;
         }
 
         for (let i = 0; i < columnKeys.length; i++) {
@@ -806,9 +857,9 @@ lazy(mega.ui, 'secondaryNav', () => {
         }, 50);
 
         // if it is device centre or empty, which make container undefined we do not need below
-        if (!isSkipOnDeviceCentre && container) {
+        if (!isSkipOnDeviceCentre && (container || M.isAlbumsPage(1))) {
 
-            if (M.onIconView) {
+            if (M.onIconView || M.isAlbumsPage(1)) {
                 selectAllCheckbox = document.querySelector('.fm-header-grid-extra > .select-all-checkbox');
             }
             else {
@@ -828,7 +879,10 @@ lazy(mega.ui, 'secondaryNav', () => {
                 selectAllCheckbox.classList.remove('all-selected', 'some-selected');
 
                 if (itemsNum) {
-                    selectAllCheckbox.classList.add(M.v.length === itemsNum ? 'all-selected' : 'some-selected');
+                    const total = M.isAlbumsPage(1) ?
+                        document.querySelectorAll('.albums-grid .albums-grid-cell').length : M.v.length;
+
+                    selectAllCheckbox.classList.add(total === itemsNum ? 'all-selected' : 'some-selected');
                 }
             }
         }
@@ -1194,10 +1248,14 @@ lazy(mega.ui, 'secondaryNav', () => {
         },
         updateSortOptions() {
             const albumsGrid = M.albums && M.isAlbumsPage(1);
-            const albumsSingle = M.albums && !albumsGrid;
-            const hideExtraMenu = M.gallery || !albumsGrid && !M.onIconView || !M.v.length || albumsSingle;
+            const {grid} = M.albums && mega.gallery.albums || {};
+            const albumContent = !albumsGrid && !!(grid && grid.timeline);
+            const hideExtraMenu = !M.v.length || (M.albums ? !albumsGrid && !albumContent :
+                M.gallery ? mega.gallery.lastModeSelected !== 'a' : !M.onIconView);
 
             toggleGridExtraButtons(hideExtraMenu);
+            selectAllGrid.classList.toggle('hidden', !!M.gallery);
+            this.domNode.classList.toggle('gallery-grid-header', !!M.gallery || albumContent);
 
             this.gridSortDirBtn.icon =
                 `sprite-fm-mono icon-arrow-${M.sortmode && M.sortmode.d === 1 ? 'up' : 'down'}-thin-outline`;

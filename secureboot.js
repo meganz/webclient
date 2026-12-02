@@ -413,14 +413,19 @@ function getCleanSitePath(path) {
             if (path.cjevent) {
                 sessionStorage.cjevent = path.cjevent;
             }
-            // Google/Meta Ads click: capture gclid/wbraid/gbraid/fbclid/fbc/fbp/ts from the URL.
+            if (path.oaclk_id) {
+                path.oppref = path.oaclk_id;
+            }
             var gAds = {};
-            var gAKeys = ['gclid', 'wbraid', 'gbraid', 'gclts', 'gap', 'fbclid', 'fbc', 'fbp'];
+            var gAKeys = [
+                'gclid', 'wbraid', 'gbraid', 'gclts', 'gap', 'fbclid', 'fbc', 'fbp', 'oppref', 'obref', 'twclid'
+            ];
             for (var i = 0; i < gAKeys.length; i++) {
                 if (path[gAKeys[i]]) {
                     gAds[gAKeys[i]] = path[gAKeys[i]];
                 }
-                else if (gAKeys[i] === 'gclts' && (path.gclid || path.wbraid || path.gbraid || path.fbclid)) {
+                else if (gAKeys[i] === 'gclts' &&
+                    (path.gclid || path.wbraid || path.gbraid || path.fbclid || path.oppref || path.twclid)) {
                     gAds.gclts = Math.floor(Date.now() / 1000);
                 }
             }

@@ -1887,8 +1887,7 @@ body.loading .light-overlay {
     margin-right: -14px;
 }
 .grid-url-arrow,
-.file-settings-icon,
-.album-settings-icon {
+.file-settings-icon {
     height: 16px;
     width: 16px;
     display: block;

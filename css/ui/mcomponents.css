@@ -450,9 +450,6 @@ body.rtl .rtl-rot-180 {
 .m-dropdown-item-label {
     font-size: 12px;
 }
-.content-visibility-auto {
-    content-visibility: auto;
-}
 .block {
     display: block;
 }

@@ -160,7 +160,6 @@ function removeUInode(h, parent) {
             }
             break;
         case (mega.gallery.sections[M.currentdirid] ? mega.gallery.sections[M.currentdirid].path : null):
-        case `discovery/${M.currentCustomView.nodeID}`:
             if (!hasItems) {
 
                 __markEmptied();

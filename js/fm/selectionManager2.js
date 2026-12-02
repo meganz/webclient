@@ -816,7 +816,7 @@ class SelectionManager2_DOM extends SelectionManager2Base {
                 }
             }
 
-            if (selectionSize === false) {
+            if (selectionSize === false && !M.isAlbumsPage(1)) {
                 this.hideSelectionBar();
             }
             else {
@@ -925,13 +925,36 @@ class SelectionManager2_DOM extends SelectionManager2Base {
      * @returns {Boolean}
      */
     selectionNotification(nodeId, isAddToSelection, scrollTo = true) {
+        if (M.isAlbumsPage(1)) {
+            const handles = new Set(mega.gallery.getAlbumsHandles(this.selected_list));
+            let size = 0;
+
+            for (const h of handles) {
+                const n = mega.gallery.getNodeCache(h);
+
+                size += n && n.s || 0;
+            }
+
+            if (this.selected_list.length) {
+                this.showSelectionBar(
+                    mega.icu.format(l.selected_count, this.selected_list.length),
+                    bytesToSize(size),
+                    false
+                );
+            }
+            else {
+                this.hideSelectionBar();
+            }
+
+            return;
+        }
+
         if (
             M.chat
             || (typeof nodeId !== 'number' &&
                 !(M.getNodeByHandle(nodeId) || (M.gallery || M.albums) && mega.gallery.getNodeCache(nodeId)))
             || (M.isGalleryPage() && mega.gallery.photos && mega.gallery.photos.mode !== 'a')
             || (M.isMediaDiscoveryPage() && mega.gallery.discovery && mega.gallery.discovery.mode !== 'a')
-            || M.isAlbumsPage(1)
         ) {
             return false;
         }
@@ -1142,7 +1165,35 @@ class SelectionManager2_DOM extends SelectionManager2Base {
 
         const isMegaList = M.dyh ? M.dyh('is-mega-list') : true;
 
-        if (isAlbums && mega.gallery.albums.grid && mega.gallery.albums.grid.timeline) {
+        if (M.isAlbumsPage(1)) {
+            const albums = this.selected_list.map(id => mega.gallery.albums.store[id]).filter(Boolean);
+            const hasSystem = albums.some(a => a.filterFn);
+
+            if (albums.some(a => a.nodes.length)) {
+                __showBtn('download');
+            }
+
+            if (!hasSystem) {
+                __showBtn('link');
+                __showBtn('delete');
+            }
+
+            if (albums.length === 1 && mega.gallery.nodesAllowSlideshow(albums[0].nodes)) {
+                __showBtn('preview');
+            }
+
+            if (albums.length === 1 && !hasSystem) {
+                __showBtn('rename');
+            }
+
+            if (albums.length === 1) {
+                __showBtn('options');
+            }
+
+            selectionLinkWrapper.querySelector('.delete').dataset.simpletip =
+                albums.length > 1 ? l.delete_albums_ctx : l.delete_album_ctx;
+        }
+        else if (isAlbums && mega.gallery.albums.grid && mega.gallery.albums.grid.timeline) {
             if (mega.gallery.albums.isPublic) {
                 __showBtn('options');
             }

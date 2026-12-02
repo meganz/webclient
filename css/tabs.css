@@ -17,7 +17,7 @@
 .rtl .shares-tabs-bl {
     direction: rtl;
 }
-.fm-right-files-block.emptied .gallery-tabs-bl button:not(.gallery-close-discovery) {
+.fm-right-files-block.emptied .gallery-tabs-bl button {
     display: none;
 }
 .gallery-section-title {
@@ -28,16 +28,6 @@
 }
 .gallery-tabs-bl {
     padding-inline: 20px 0;
-}
-.gallery-section-discovery {
-    flex: 10000 1 0%;
-    position: relative;
-}
-.rtl .gallery-section-discovery {
-    text-align: left;
-}
-body:not(.rtl) .gallery-section-discovery {
-    text-align: right;
 }
 .rtl .gallery-section-title {
     left: auto;

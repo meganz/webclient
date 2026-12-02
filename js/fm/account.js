@@ -4325,28 +4325,3 @@ accountUI.vpn = {
         this.vpnPage.show();
     }
 };
-
-accountUI.hasMobileSessions = async() => {
-    'use strict';
-
-    if (await M.getPersistentData(`${u_handle}!mapp`).catch(nop)) {
-        return true;
-    }
-
-    if (!accountUI.hasMobileSessions.res) {
-        accountUI.hasMobileSessions.res = api.req({a: 'usl', x: 1})
-            .then(({result: sessions}) => {
-                for (let i = sessions && sessions.length; i--;) {
-                    const useragent = String(sessions[i][2]).toLowerCase();
-
-                    if (useragent.startsWith('megaandroid/') || useragent.startsWith('megaios/')) {
-                        M.setPersistentData(`${u_handle}!mapp`, 1).catch(dump);
-                        return true;
-                    }
-                }
-            })
-            .catch(dump);
-    }
-
-    return accountUI.hasMobileSessions.res;
-};

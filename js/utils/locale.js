@@ -245,6 +245,11 @@ function setDateTimeFormat(locales, format) {
                 options.hour = 'numeric';
                 options.minute = 'numeric';
                 break;
+            case 24:
+                options.weekday = 'long';
+                options.day = 'numeric';
+                options.month = 'long';
+                break;
         }
     }
 

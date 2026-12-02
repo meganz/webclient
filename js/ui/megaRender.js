@@ -594,7 +594,7 @@ mBroadcaster.once('boot_done', () => {
 
                 if (String(M.currentdirid).substr(0, 7) === 'search/'
                         || mega.ui.mNodeFilter.selectedFilters.value
-                        && M.currentrootid !== 'shares') {
+                        && M.currentrootid !== 'shares' && !M.albums) {
                     $('.fm-empty-search').removeClass('hidden');
                 }
                 else if (M.RubbishID && M.currentdirid === M.RubbishID) {

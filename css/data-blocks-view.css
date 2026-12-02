@@ -289,13 +289,11 @@
     border-radius: 50%;
 }
 .megaList-content .data-block-view:hover .file-settings-icon,
-.albums-grid-cell .album-settings-icon,
 .megaList-content .data-block-view.ui-selected .file-settings-icon {
     background: var(--label-grey);
 }
 .data-block-view:hover .file-settings-icon i,
-.data-block-view.ui-selected .file-settings-icon i,
-.albums-grid-cell .album-settings-icon i {
+.data-block-view.ui-selected .file-settings-icon i {
     --icon-size: 24px;
     --mask-color: var(--icon-rest);
     height: 24px;
@@ -303,8 +301,7 @@
     top: 1px;
     opacity: 1;
 }
-.data-block-view .file-settings-icon i::before,
-.albums-grid-cell .album-settings-icon i::before {
+.data-block-view .file-settings-icon i::before {
     line-height: 24px;
     transition: color 100ms ease-in-out;
 }

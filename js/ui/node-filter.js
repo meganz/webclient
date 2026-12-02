@@ -24,7 +24,7 @@ lazy(mega.ui, 'mNodeFilter', () => {
             selection: false,
             eid: 99941,
             shouldShow() {
-                if (M.onDeviceCenter && mega.devices.ui.getRenderSection() === 'device-centre-folders') {
+                if (M.albums || M.onDeviceCenter && mega.devices.ui.getRenderSection() === 'device-centre-folders') {
                     return false;
                 }
                 return !['shares', 'out-shares', 'file-requests'].includes(M.currentdirid);
@@ -123,7 +123,7 @@ lazy(mega.ui, 'mNodeFilter', () => {
             selection: false,
             eid: 99953,
             shouldShow() {
-                if (M.onDeviceCenter && mega.devices.ui.getRenderSection() === 'device-centre-folders') {
+                if (M.albums || M.onDeviceCenter && mega.devices.ui.getRenderSection() === 'device-centre-folders') {
                     return false;
                 }
                 return !['shares', 'out-shares', 'file-requests'].includes(M.currentdirid);
@@ -190,6 +190,9 @@ lazy(mega.ui, 'mNodeFilter', () => {
             title: l['17445'],
             selection: false,
             eid: 500018,
+            shouldShow() {
+                return !M.isAlbumsPage(2);
+            },
             match(n) {
 
                 const nodeAddedTime = n.ts * 1000;
@@ -367,6 +370,54 @@ lazy(mega.ui, 'mNodeFilter', () => {
                     data: ['s4'],
                     chipLabel: l.filtered_chip_s4,
                     eid: 99987
+                }
+            ]
+        },
+
+        datetaken: {
+            title: l.date_taken,
+            selection: false,
+            shouldShow() {
+                return M.isAlbumsPage(2);
+            },
+            match(n) {
+                return filters.dateadded.match.call(this, {ts: M.getNodeMediaTs(n) / 1000});
+            },
+            menu: [
+                {
+                    label: l.filter_chip_mdate_today,
+                    get data() {
+                        return new Date().setHours(0, 0, 0, 0);
+                    },
+                    chipLabel: l.filtered_chip_taken_today
+                },
+                {
+                    label: l.filter_chip_mdate_seven,
+                    get data() {
+                        return new Date().setDate(today.getDate() - 7);
+                    },
+                    chipLabel: l.filtered_chip_taken_seven
+                },
+                {
+                    label: l.filter_chip_mdate_thirty,
+                    get data() {
+                        return new Date().setDate(today.getDate() - 30);
+                    },
+                    chipLabel: l.filtered_chip_taken_thirty
+                },
+                {
+                    label: l.filter_chip_mdate_year,
+                    get data() {
+                        return currentYearStart;
+                    },
+                    chipLabel: l.filtered_chip_taken_year
+                },
+                {
+                    label: l.filter_chip_mdate_older,
+                    get data() {
+                        return -1;
+                    },
+                    chipLabel: l.filtered_chip_taken_older
                 }
             ]
         }
@@ -785,7 +836,6 @@ lazy(mega.ui, 'mNodeFilter', () => {
         get viewEnabled() {
             return !(M.gallery
                 || M.chat
-                || M.albums
                 || M.currentrootid === 's4' && M.currentCustomView.subType !== 'bucket'
                 || String(M.currentdirid).startsWith('user-management')
                 || pfcol

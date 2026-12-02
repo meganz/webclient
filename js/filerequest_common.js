@@ -1121,7 +1121,7 @@ lazy(mega, 'fileRequestCommon', () => {
          */
         getUploaderLabel(fru) {
             if (typeof fru !== 'string' || !fru) {
-                return l.anonymous_user;
+                return l.added_by_owner;
             }
             const pos = fru.indexOf('/');
             if (pos < 0) {

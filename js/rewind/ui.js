@@ -2070,7 +2070,9 @@ lazy(mega, 'rewindUi', () => {
                     mega.rewindUi.progress,
                     this.rewindOptions)
                     .then((res) => {
-                        logger.info('Successfully restored.', res, mega.rewind.persist.selectedHandle);
+                        logger.info('Restore finished.', res, mega.rewind.persist.selectedHandle,
+                                    mega.rewindUtils.reinstate.requestedNodes,
+                                    mega.rewindUtils.reinstate.skippedNodes);
                         this.resetPersist();
                         this.rewindOptions = Object.create(null);
                     })
@@ -2079,10 +2081,10 @@ lazy(mega, 'rewindUi', () => {
                         let dlg;
                         // When `length` is 2, we one node to restore,
                         // as rewind root is also part of the `toBeRestored` list
-                        const multiple = Object.keys(
-                            mega.rewind.persist.nodeChildrenDictionary[
-                                mega.rewind.persist.selectedHandle
-                            ]) > 1;
+                        const children = mega.rewind.persist.nodeChildrenDictionary[
+                            mega.rewind.persist.selectedHandle
+                        ];
+                        const multiple = !!children && Object.keys(children).length > 1;
 
                         // Rewind-specific error messages
                         switch (ex) {
@@ -2184,6 +2186,9 @@ lazy(mega, 'rewindUi', () => {
             const node = nodeDictionary[handle];
             if (!node) {
                 logger.error('Node does not exist in dictionary', type, node, handle);
+                const blank = this.getTemplate(false, true);
+                blank.classList.add('hidden');
+                return blank;
             }
             const template = this.getTemplate(false, true);
             const nameElement = template.querySelector('.folder-main label');
@@ -2780,14 +2785,23 @@ lazy(mega, 'rewindUi', () => {
             this.$title.empty();
         }
 
-        showToaster() {
+        showToaster(requestCount, skipped) {
             const {folder, date} = this.options;
-            toaster.main.show({
-                icons: ['sprite-fm-uni icon-check-circle'],
-                content: l.rewind_success_message
-                    .replace('%1', folder)
-                    .replace('%2', date)
-            });
+
+            if (skipped) {
+                mega.ui.toast.show(
+                    mega.icu.format(l.rewind_degraded_message, skipped).replace('%1', folder).replace('%2', date),
+                    8
+                );
+                return;
+            }
+
+            if (!requestCount) {
+                mega.ui.toast.show(l.rewind_nochange_message.replace('%1', date).replace('%2', folder));
+                return;
+            }
+
+            mega.ui.toast.show(l.rewind_success_message.replace('%1', folder).replace('%2', date));
         }
 
         showWidget() {

@@ -413,14 +413,19 @@ function getCleanSitePath(path) {
             if (path.cjevent) {
                 sessionStorage.cjevent = path.cjevent;
             }
-            // Google/Meta Ads click: capture gclid/wbraid/gbraid/fbclid/fbc/fbp/ts from the URL.
+            if (path.oaclk_id) {
+                path.oppref = path.oaclk_id;
+            }
             var gAds = {};
-            var gAKeys = ['gclid', 'wbraid', 'gbraid', 'gclts', 'gap', 'fbclid', 'fbc', 'fbp'];
+            var gAKeys = [
+                'gclid', 'wbraid', 'gbraid', 'gclts', 'gap', 'fbclid', 'fbc', 'fbp', 'oppref', 'obref', 'twclid'
+            ];
             for (var i = 0; i < gAKeys.length; i++) {
                 if (path[gAKeys[i]]) {
                     gAds[gAKeys[i]] = path[gAKeys[i]];
                 }
-                else if (gAKeys[i] === 'gclts' && (path.gclid || path.wbraid || path.gbraid || path.fbclid)) {
+                else if (gAKeys[i] === 'gclts' &&
+                    (path.gclid || path.wbraid || path.gbraid || path.fbclid || path.oppref || path.twclid)) {
                     gAds.gclts = Math.floor(Date.now() / 1000);
                 }
             }
@@ -2467,6 +2472,8 @@ else if (!browserUpdate) {
 
         jsl.push({f:'css/gallery.css', n: 'gallery_css', j:2,w:5});
         jsl.push({f:'js/fm/gallery/gallery.js', n: 'fm_gallery_js', j:1});
+        jsl.push({f:'js/ui/components/scrubber.js', n: 'scrubber_js', j:1});
+        jsl.push({f:'css/components/scrubber.css', n: 'scrubber_css', j:2,w:5});
 
         // Gallery helpers
         jsl.push({f:'js/fm/gallery/helpers/GalleryTitleControl.js', n: 'fm_gallery_title_control_js', j:1});
@@ -2479,6 +2486,7 @@ else if (!browserUpdate) {
         jsl.push({f:'js/fm/gallery/helpers/GalleryEmptyDiscovery.js', n: 'fm_gallery_empty_discovery_js', j:1});
 
         jsl.push({f:'js/fm/albums/Albums.js', n: 'fm_albums_js', j:1});
+        jsl.push({f:'js/fm/albums/albums-empty.js', n: 'fm_albums_empty_js', j:1});
         jsl.push({f:'js/fm/albums/AlbumTimeline.js', n: 'fm_albums_timeline_js', j:1});
 
         jsl.push({f:'html/onboarding.html', n: 'onboarding', j:0,w:2});

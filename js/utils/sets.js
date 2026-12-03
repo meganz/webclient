@@ -17,11 +17,19 @@ lazy(mega, 'sets', () => {
         n: true,
         c: true
     });
+    const removedKeys = Object.create(null);
     const decrypt = tryCatch((a, k) => tlvstore.decrypt(a, true, decrypt_key(u_k_aes, k)));
 
     const emplaceSet = (d, ignoreDB) => {
         if (typeof d.k === 'string') {
             d.k = base64_to_a32(d.k);
+
+            // A set's key never changes, refuse to replace a known one
+            const known = M.sets[d.id] ? M.sets[d.id].k : removedKeys[d.id];
+            if (known && a32_to_base64(known) !== a32_to_base64(d.k)) {
+                console.error(`Refusing a key change for set ${d.id}...`);
+                return false;
+            }
 
             if (d.at) {
                 const o = decrypt(d.at, d.k) || !1;
@@ -102,6 +110,9 @@ lazy(mega, 'sets', () => {
 
     const removeSet = (d) => {
         if (M.sets[d.id]) {
+            // a set id never comes back with another key
+            removedKeys[d.id] = M.sets[d.id].k;
+
             for (const [, v] of M.sets[d.id].e) {
                 removeElement(v);
             }
@@ -581,7 +592,7 @@ lazy(mega, 'sets', () => {
          * @returns {void}
          */
         parseActionPacket(ap) {
-            const { a, r } = ap;
+            const { a, r, k, id } = ap;
 
             delete ap.a;
             delete ap.i;
@@ -590,7 +601,15 @@ lazy(mega, 'sets', () => {
 
             switch (a) {
                 case 'asp':
-                    emplaceSet(ap);
+                    // the API always sends the key as a base64 string
+                    if (typeof k !== 'string') {
+                        console.error(`Refusing set ${id} without a valid key...`);
+                        return;
+                    }
+                    if (emplaceSet(ap) === false) {
+                        // rejected, subscribers must not see it either
+                        return;
+                    }
                     break;
                 case 'asr':
                     removeSet(ap);

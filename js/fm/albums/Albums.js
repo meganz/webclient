@@ -125,6 +125,7 @@ lazy(mega.gallery, 'albums', () => {
             const selHandles = (scope.albums.grid && scope.albums.grid.timeline)
                 ? Object.keys(scope.albums.grid.timeline.selections)
                 : [];
+            const {nodes} = scope.albums.grid && scope.albums.grid.timeline || album;
             let firstNode = null;
 
             const playVid = mega.slideshow.settings.playVid.getValue();
@@ -132,13 +133,13 @@ lazy(mega.gallery, 'albums', () => {
 
             if (asVideo) {
                 $.autoplay = true;
-                firstNode = album.nodes.find(n => scope.albums.grid.timeline.selections[n.h] && M.isGalleryVideo(n));
+                firstNode = nodes.find(n => scope.albums.grid.timeline.selections[n.h] && M.isGalleryVideo(n));
             }
             else if (selHandles.length) {
-                firstNode = album.nodes.find(n => scope.albums.grid.timeline.selections[n.h] && canBePlayed(n));
+                firstNode = nodes.find(n => scope.albums.grid.timeline.selections[n.h] && canBePlayed(n));
             }
             else {
-                firstNode = album.nodes.find(canBePlayed);
+                firstNode = nodes.find(canBePlayed);
             }
 
             if (!firstNode) {
@@ -151,7 +152,7 @@ lazy(mega.gallery, 'albums', () => {
             }
 
             tmpMv = M.v;
-            scope.fillMainView([...album.nodes]);
+            scope.fillMainView([...nodes]);
             previewMvLength = M.v.length;
 
             slideshow(firstNode, false);
@@ -205,7 +206,14 @@ lazy(mega.gallery, 'albums', () => {
                         eventsToDisposeOnClose[i]();
                     }
 
-                    if (M.isAlbumsPage(1) || !selHandles.length) {
+                    if (M.isAlbumsPage(1)) {
+                        const cells = scope.albums.grid.el.querySelectorAll('.ui-selected');
+
+                        for (let i = 0; i < cells.length; i++) {
+                            window.selectionManager.add_to_selection(cells[i].album.id);
+                        }
+                    }
+                    else if (!selHandles.length) {
                         window.selectionManager.hideSelectionBar();
                     }
                     else if (M.isAlbumsPage(2)) {
@@ -278,7 +286,12 @@ lazy(mega.gallery, 'albums', () => {
      * @param {Object} album Album data to check
      * @returns {Boolean}
      */
-    scope.albumIsRenderable = ({ filterFn, nodes }) => !filterFn || (Array.isArray(nodes) && nodes.length);
+    scope.albumIsRenderable = ({filterFn, nodes, cts}) => {
+        const {dateadded} = mega.ui.mNodeFilter.filters;
+
+        return (!filterFn || Array.isArray(nodes) && nodes.length) &&
+            (!dateadded.selection || dateadded.match({ts: cts}));
+    };
 
     const timemarks = {
         albumCreateStarted: 0,
@@ -592,6 +605,10 @@ lazy(mega.gallery, 'albums', () => {
             sortStore();
             scope.albums.grid.showAllAlbums();
         }
+        else if (scope.albums.grid && scope.albums.grid.timeline) {
+            scope.albums.grid.timeline.sort(n, d);
+            mega.ui.secondaryNav.updateSortOptions();
+        }
     };
 
     /**
@@ -833,6 +850,12 @@ lazy(mega.gallery, 'albums', () => {
 
         get items_per_row() {
             return this.timeline.itemsPerRow;
+        }
+
+        select_all() {
+            if (scope.albums.grid.timeline) {
+                scope.albums.grid.timeline.selectAll();
+            }
         }
 
         clearSlideshowSelections() {
@@ -2503,57 +2526,6 @@ lazy(mega.gallery, 'albums', () => {
         }
     });
 
-    class NoMediaForAlbums extends MEmptyPad {
-        constructor() {
-            super();
-            this.setContents();
-        }
-
-        setContents() {
-            this.el.appendChild(MEmptyPad.createIcon('section-icon sprite-fm-theme icon-gallery-photos'));
-            this.el.appendChild(MEmptyPad.createTxt(l.album_no_media, 'fm-empty-cloud-txt empty-albums-title'));
-            this.el.appendChild(MEmptyPad.createTxt(l.empty_album_subtitle, 'fm-empty-description'));
-
-            this.appendOptions([
-                [l.empty_album_instruction_1, 'sprite-fm-mono icon-camera-uploads'],
-                [l.empty_album_instruction_2, 'sprite-fm-mono icon-mobile'],
-                [l.empty_album_instruction_3, 'sprite-fm-mono icon-pc']
-            ]);
-        }
-    }
-
-    class NoMediaNoAlbums extends MEmptyPad {
-        constructor() {
-            super();
-            this.setContents();
-        }
-
-        setContents() {
-            this.el.appendChild(MEmptyPad.createIcon('section-icon sprite-fm-theme icon-gallery-photos'));
-            this.el.appendChild(MEmptyPad.createTxt(l.no_albums, 'fm-empty-cloud-txt empty-albums-title'));
-            this.el.appendChild(MEmptyPad.createTxt(l.gallery_get_start, 'fm-empty-description'));
-
-            this.appendOptions([
-                [l.empty_album_instruction_1, 'sprite-fm-mono icon-camera-uploads'],
-                [l.empty_album_instruction_2, 'sprite-fm-mono icon-mobile'],
-                [l.empty_album_instruction_3, 'sprite-fm-mono icon-pc']
-            ]);
-        }
-    }
-
-    class NoAlbums extends MEmptyPad {
-        constructor() {
-            super();
-            this.setContents();
-        }
-
-        setContents() {
-            this.el.className = 'empty-albums-list-wrapper';
-            this.el.appendChild(MEmptyPad.createIcon('sprite-fm-mono icon-album icon-size-14'));
-            this.el.appendChild(MEmptyPad.createTxt(l.no_albums, 'fm-empty-cloud-txt empty-albums-title'));
-        }
-    }
-
     class AddToAlbumDialog extends MDialog {
         constructor(handles, selections) {
             super({
@@ -2702,43 +2674,10 @@ lazy(mega.gallery, 'albums', () => {
             else {
                 const container = document.createElement('div');
                 container.className = 'empty-albums-list-container h-60';
-                container.appendChild(new NoAlbums().el);
+                container.appendChild(scope.albumsEmpty.addToAlbum().el);
 
                 this.slot.appendChild(container);
             }
-        }
-    }
-
-    class AlbumsEmpty {
-        constructor(title, btnLabel, buttonFn) {
-            this.el = document.createElement('div');
-            this.el.className = 'text-center flex flex-column justify-center empty-albums-section';
-
-            this.setContents(title, btnLabel, buttonFn);
-        }
-
-        setContents(title, btnLabel, buttonFn) {
-            const icon = document.createElement('i');
-            icon.className = 'sprite-fm-theme icon-gallery-photos';
-
-            const titleEl = document.createElement('div');
-            titleEl.className = 'fm-empty-cloud-txt empty-albums-title';
-            titleEl.textContent = title;
-
-            this.el.appendChild(icon);
-            this.el.appendChild(titleEl);
-
-            if (!btnLabel) {
-                return;
-            }
-
-            const button = new MButton(
-                btnLabel,
-                null,
-                buttonFn,
-                'mega-button large positive'
-            );
-            this.el.appendChild(button.el);
         }
     }
 
@@ -2754,6 +2693,18 @@ lazy(mega.gallery, 'albums', () => {
             };
 
             this.attachEvent('click', (evt) => {
+                if (evt.target === this.checkEl) {
+                    if (this.el.classList.contains('ui-selected')) {
+                        this.deselectCell();
+                    }
+                    else {
+                        this.selectCell();
+                    }
+
+                    evt.stopPropagation();
+                    return;
+                }
+
                 const resetSelections = !scope.getCtrlKeyStatus(evt) && !evt.shiftKey;
                 scope.albums.grid.lastSelected = this.el;
 
@@ -2790,8 +2741,10 @@ lazy(mega.gallery, 'albums', () => {
 
             this.attachEvent(
                 'dblclick',
-                () => {
-                    M.openFolder('albums/' + albumId);
+                (evt) => {
+                    if (!evt.target.closest('.icon-check, .album-link, .album-settings-icon')) {
+                        M.openFolder(`albums/${albumId}`);
+                    }
                 }
             );
 
@@ -2863,7 +2816,21 @@ lazy(mega.gallery, 'albums', () => {
                             }
                         }
 
-                        M.contextMenuUI(ev, 8, selectedItems.join(','));
+                        const bar = ev.relatedTarget && ev.relatedTarget.parentNode;
+                        const barItems = {
+                            '.download-item': 'download',
+                            '.zipdownload-item': 'download',
+                            '.download-standart-item': 'download',
+                            '.megasyncdownload-item': 'download',
+                            '.getlink-item': 'link',
+                            '.play-slideshow': 'preview',
+                            '.rename-item': 'rename',
+                            '.delete-album': 'delete'
+                        };
+                        const items = selectedItems.filter(s => !(bar && barItems[s] &&
+                            bar.querySelector(`.${barItems[s]}:not(.hidden)`)));
+
+                        M.contextMenuUI(ev, 8, items.join(','));
                         ev.stopPropagation();
                         eventlog(501108);
                     }
@@ -2884,7 +2851,7 @@ lazy(mega.gallery, 'albums', () => {
             }
 
             this._shared = value;
-            let shareIcon = this.extrasEl.querySelector('.icon-link');
+            let shareIcon = this.el.querySelector('.album-link');
 
             if (value) {
                 if (shareIcon) {
@@ -2892,11 +2859,18 @@ lazy(mega.gallery, 'albums', () => {
                 }
 
                 shareIcon = document.createElement('i');
-                shareIcon.className = 'sprite-fm-mono icon-link';
-                this.extrasEl.appendChild(shareIcon);
+                shareIcon.className = 'sprite-fm-mono icon-link-thin-outline album-link';
+                shareIcon.addEventListener('click', (evt) => {
+                    evt.stopPropagation();
+
+                    if (!M.isInvalidUserStatus()) {
+                        new AlbumShareDialog([this.el.album.id]).show();
+                    }
+                });
+                this.el.insertBefore(shareIcon, this.el.querySelector('.album-settings-icon'));
             }
             else if (shareIcon) {
-                this.extrasEl.removeChild(shareIcon);
+                this.el.removeChild(shareIcon);
             }
         }
 
@@ -2936,7 +2910,7 @@ lazy(mega.gallery, 'albums', () => {
             const dotMenu = document.createElement('span');
             const dotIcon = document.createElement('i');
             dotMenu.className = 'album-settings-icon';
-            dotIcon.className = 'sprite-fm-mono icon-options';
+            dotIcon.className = 'sprite-fm-mono icon-more-vertical-thin-outline';
             dotMenu.appendChild(dotIcon);
 
             dotMenu.addEventListener('click', (evt) => {
@@ -2949,6 +2923,7 @@ lazy(mega.gallery, 'albums', () => {
             });
 
             this.el.appendChild(this.thumbEl);
+            this.checkEl = mCreateElement('i', {'class': 'sprite-fm-mono icon-check selected'}, this.el);
             this.el.appendChild(this.titleEl);
             this.el.appendChild(this.extrasEl);
             this.el.appendChild(dotMenu);
@@ -3062,7 +3037,7 @@ lazy(mega.gallery, 'albums', () => {
 
                 if (!icon) {
                     icon = document.createElement('i');
-                    icon.className = 'sprite-fm-mono icon-album';
+                    icon.className = 'album-empty-cover';
                     this.thumbEl.appendChild(icon);
                 }
             }
@@ -3246,7 +3221,8 @@ lazy(mega.gallery, 'albums', () => {
         }
 
         setGlobalButtons() {
-            if (Object.values(scope.albums.store).filter(scope.albumIsRenderable).length === 0) {
+            if (!mega.ui.mNodeFilter.selectedFilters.value &&
+                Object.values(scope.albums.store).filter(scope.albumIsRenderable).length === 0) {
                 mega.ui.secondaryNav.hideActionButtons();
                 mega.ui.secondaryNav.updateInfoChipsAndViews(true);
                 return;
@@ -3288,6 +3264,11 @@ lazy(mega.gallery, 'albums', () => {
             if (albumId) {
                 mega.ui.secondaryNav.domNode.classList.remove('albums-grid-header');
                 this.setSpecificAlbumButtons(albumId);
+
+                if (!scope.albums.isPublic) {
+                    mega.ui.secondaryNav.showBreadcrumb();
+                    M.renderPathBreadcrumbs();
+                }
             }
             else {
                 mega.ui.secondaryNav.domNode.classList.add('albums-grid-header');
@@ -3321,7 +3302,7 @@ lazy(mega.gallery, 'albums', () => {
 
             this.header = new AlbumsGridHeader(parent);
             this.el = document.createElement('div');
-            this.el.className = 'albums-grid grid flex-1 ps-ignore-keys p-6';
+            this.el.className = 'albums-grid grid flex-1 ps-ignore-keys px-6 pt-2 pb-6';
 
             mega.gallery.setTabs(1);
 
@@ -3382,35 +3363,15 @@ lazy(mega.gallery, 'albums', () => {
                 delete this.timeline;
             }
 
+            mega.ui.secondaryNav.extHideFilterChip();
+
             let mvLength = M.v.length;
             if (slideshowid) {
                 mvLength = tmpMv.length - (previewMvLength - M.v.length);
             }
 
-            if (scope.albums.isPublic) {
-                this.updateGridState(0, false);
-                this.addEmptyBlock(new AlbumsEmpty(l.public_album_empty_title));
-            }
-            else if (mvLength) {
-                this.updateGridState(0, false);
-
-                this.addEmptyBlock(new AlbumsEmpty(
-                    l.album_no_media,
-                    l.add_album_items,
-                    () => {
-                        if (M.isInvalidUserStatus()) {
-                            return;
-                        }
-
-                        const dialog = new AlbumItemsDialog(albumId);
-                        dialog.show();
-                    }
-                ));
-            }
-            else {
-                this.updateGridState(0, false);
-                this.addEmptyBlock(new NoMediaForAlbums());
-            }
+            this.updateGridState(0, false);
+            this.addEmptyBlock(scope.albumsEmpty.album(albumId, mvLength));
         }
 
         showAlbumContents(albumId) {
@@ -3518,10 +3479,11 @@ lazy(mega.gallery, 'albums', () => {
                         }
                     });
                 },
-                showMonthLabel: true,
-                containerClass: 'album-timeline-main px-3 py-1',
-                sidePadding: 12,
-                interactiveCells: true
+                showMonthLabel: false,
+                containerClass: 'album-timeline-main px-4 py-1',
+                sidePadding: 16,
+                interactiveCells: true,
+                columnGap: 4
             });
 
             this.el.classList.add('album-content-grid');
@@ -3542,6 +3504,10 @@ lazy(mega.gallery, 'albums', () => {
             sortInAlbumNodes(album.nodes);
             this.timeline.nodes = album.nodes;
             this.timeline.setZoomControls();
+
+            if (!this.timeline.nodes.length) {
+                this.showEmptyAlbumPage(albumId);
+            }
 
             scope.resetMediaCounts(album.nodes);
         }
@@ -3580,24 +3546,7 @@ lazy(mega.gallery, 'albums', () => {
 
             if (useDefaultEmptyPad) {
                 if (isEmpty) {
-                    if (M.v.length) {
-                        this.addEmptyBlock(new AlbumsEmpty(
-                            l.no_albums,
-                            l.create_new_album,
-                            () => {
-                                if (M.isInvalidUserStatus()) {
-                                    return;
-                                }
-
-                                const dialog = new AlbumNameDialog();
-                                dialog.show();
-                            }
-                        ));
-                    }
-                    else {
-                        this.updateGridState(0, false);
-                        this.addEmptyBlock(new NoMediaNoAlbums());
-                    }
+                    this.addEmptyBlock(scope.albumsEmpty.grid());
                 }
                 else {
                     this.removeEmptyBlock();
@@ -3639,6 +3588,10 @@ lazy(mega.gallery, 'albums', () => {
             const prevActiveSiblingAlbum = getPrevActivePredefinedAlbum(albumId, 'cellEl');
             const albumCell = this.prepareAlbumCell(albumId);
 
+            if (!albumCell) {
+                return;
+            }
+
             if (prevActiveSiblingAlbum) {
                 this.el.insertBefore(albumCell.el, prevActiveSiblingAlbum.cellEl.el.nextSibling);
             }
@@ -3672,13 +3625,12 @@ lazy(mega.gallery, 'albums', () => {
 
             const thumbBlocks = [];
 
+            AlbumCell.clearSiblingSelections();
+
             for (let i = 0; i < albumKeys.length; i++) {
                 const albumCell = this.prepareAlbumCell(albumKeys[i]);
 
                 if (albumCell) {
-                    if (albumCell.el.classList.contains('ui-selected')) {
-                        albumCell.el.classList.remove('ui-selected');
-                    }
                     this.el.appendChild(albumCell.el);
                     albumsCount++;
 
@@ -3947,6 +3899,10 @@ lazy(mega.gallery, 'albums', () => {
             $('#media-section-controls, #media-tabs', '.fm-right-files-block').removeClass('hidden');
             $('.gallery-tabs-bl', '.fm-right-files-block').addClass('hidden');
 
+            if (mega.ui.mNodeFilter.viewEnabled) {
+                mega.ui.secondaryNav.extShowFilterChip();
+            }
+
             if (M.isAlbumsPage(1)) {
                 M.sortmode = fmconfig.sortmodes[M.currentdirid] || {n: 'date', d: 1};
                 sortStore();
@@ -3982,11 +3938,11 @@ lazy(mega.gallery, 'albums', () => {
                 timeline.clear();
                 delete this.timeline;
             }
-            if (this.ctxListener) {
+            if (removeGridContainer && this.ctxListener) {
                 document.getElementById('albums-view').removeEventListener('contextmenu', this.ctxListener);
                 delete this.ctxListener;
             }
-            if (this.resizeListener) {
+            if (removeGridContainer && this.resizeListener) {
                 window.removeEventListener('resize', this.resizeListener);
                 delete this.resizeListener;
             }
@@ -4977,11 +4933,15 @@ lazy(mega.gallery, 'albums', () => {
         }
 
         previewSelectedElements() {
-            scope.playSlideshow(scope.getAlbumIdFromPath());
+            scope.playSlideshow(M.isAlbumsPage(1) ? $.selected[0] : scope.getAlbumIdFromPath(), true);
         }
 
         downloadSelectedElements() {
-            if (this.grid && this.grid.timeline && this.grid.timeline.selCount) {
+            if (M.isAlbumsPage(1)) {
+                scope.reportDownload();
+                M.addDownload(scope.getAlbumsHandles($.selected));
+            }
+            else if (this.grid && this.grid.timeline && this.grid.timeline.selCount) {
                 scope.reportDownload();
                 M.addDownload(Object.keys(this.grid.timeline.selections));
             }

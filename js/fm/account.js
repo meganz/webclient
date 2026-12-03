@@ -2327,16 +2327,6 @@ accountUI.security = {
             var sessionId = el[6];
             var status = '<span class="status-label green">' + l[7665] + '</span>';    // Current
 
-            // Show if using an extension e.g. "Firefox on Linux (+Extension)"
-            if (browser.isExtension) {
-                if (el[2].startsWith('MEGEXTPWM')) {
-                    browserName += ' (MEGA Pass Ext)';
-                }
-                else {
-                    browserName += ' (+' + l[7683] + ')';
-                }
-            }
-
             // If not the current session
             if (!currentSession) {
                 if (activeSession) {
@@ -4334,29 +4324,4 @@ accountUI.vpn = {
         this.vpnPage = this.vpnPage || new VpnPage();
         this.vpnPage.show();
     }
-};
-
-accountUI.hasMobileSessions = async() => {
-    'use strict';
-
-    if (await M.getPersistentData(`${u_handle}!mapp`).catch(nop)) {
-        return true;
-    }
-
-    if (!accountUI.hasMobileSessions.res) {
-        accountUI.hasMobileSessions.res = api.req({a: 'usl', x: 1})
-            .then(({result: sessions}) => {
-                for (let i = sessions && sessions.length; i--;) {
-                    const useragent = String(sessions[i][2]).toLowerCase();
-
-                    if (useragent.startsWith('megaandroid/') || useragent.startsWith('megaios/')) {
-                        M.setPersistentData(`${u_handle}!mapp`, 1).catch(dump);
-                        return true;
-                    }
-                }
-            })
-            .catch(dump);
-    }
-
-    return accountUI.hasMobileSessions.res;
 };

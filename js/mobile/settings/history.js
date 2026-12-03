@@ -152,18 +152,6 @@ mobile.settings.history = Object.create(mobile.settingsHelper, {
                 country.icon = 'ud.png';
             }
 
-            let browserFullName = browser.nameTrans;
-
-            // Show if using an extension e.g. "Firefox on Linux (+Extension)"
-            if (browser.isExtension) {
-                if (session[2].startsWith('MEGEXTPWM')) {
-                    browserFullName += ' (MEGA Pass Ext)';
-                }
-                else {
-                    browserFullName += ' (+' + l[7683] + ')';
-                }
-            }
-
             const sessionNode = mCreateElement('div', {'class': `mobile session ${sessionStatus}`, 'id': sessionId});
             mCreateElement('div', {'class': 'heading'}, [
 
@@ -173,7 +161,7 @@ mobile.settings.history = Object.create(mobile.settingsHelper, {
                         'title': browser.nameTrans,
                         'src': `${staticpath}images/browser-icons/${browser.icon}`
                     }),
-                    mCreateElement('span', {'class': 'browser-name'}, [document.createTextNode(browserFullName)])
+                    mCreateElement('span', {'class': 'browser-name'}, [document.createTextNode(browser.nameTrans)])
 
                 ])
             ], sessionNode);

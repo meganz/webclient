@@ -678,7 +678,7 @@ function fmtopUI() {
         M.albums
     );
     mega.ui.secondaryNav.updateInfoPanelButton(id && M.getNodeByHandle(id).t);
-    if (M.currentdirid !== 'shares' && !M.search) {
+    if (M.currentdirid !== 'shares' && M.currentdirid !== 'albums' && !M.search) {
         mega.ui.secondaryNav.showBreadcrumb();
     }
     mega.ui.secondaryNav.updateInfoChipsAndViews();
@@ -1200,7 +1200,12 @@ function FMShortcuts() {
 
         if (charTyped === "a" && (e.ctrlKey || e.metaKey)) {
             if (typeof selectionManager != 'undefined' && selectionManager) {
-                selectionManager.select_all();
+                if (M.gallery && $.selected.length && $.selected.length === M.v.length) {
+                    selectionManager.clear_selection();
+                }
+                else {
+                    selectionManager.select_all();
+                }
             }
             return false; // stop prop.
         }

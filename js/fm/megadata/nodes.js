@@ -325,7 +325,7 @@ MegaData.prototype.getPath = function(id) {
         }
     }
 
-    // Get path for Out-shares, Public links, Discovery, and Albums.
+    // Get path for Out-shares, Public links, and Albums.
     // This also cut off all path from invalid out-share and public-link path and return []
     if (cv && result.length > 1) {
 
@@ -338,10 +338,6 @@ MegaData.prototype.getPath = function(id) {
             }
             else if (cv.type === 'out-shares' && outShareTree[result[i]]) {
                 result[i + 1] = 'out-shares';
-                break;
-            }
-            else if (cv.type === 'gallery' && cv.nodeID === result[i]) {
-                result[i + 1] = 'discovery';
                 break;
             }
             else if (cv.type === 's4' && cv.containerID === result[i]) {
@@ -432,13 +428,6 @@ MegaData.prototype.isCustomView = function(pathOrID) {
             result.nodeID = s4path[1];
             result.subType = 'container';
         }
-    }
-    // Media discovery view
-    else if (pathOrID.startsWith('discovery')) {
-        result.type = 'gallery';
-        result.nodeID = pathOrID.replace('discovery/', '');
-        result.prefixTree = '';
-        result.prefixPath = 'discovery/';
     }
     // Albums view
     else if (pathOrID === 'albums') {
@@ -2327,8 +2316,6 @@ MegaData.prototype.onRenameUIUpdate = function(itemHandle, newItemName) {
         if (document.getElementById(`path_${n.h}`)) {
             delay('render:path_breadcrumbs', () => this.renderPathBreadcrumbs());
         }
-
-        mega.fileRequest.onRename(itemHandle, newItemName);
 
         // update file versioning dialog if the name of the versioned file changes.
         if (!n.t && n.tvf > 0) {

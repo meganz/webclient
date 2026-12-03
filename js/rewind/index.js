@@ -682,6 +682,7 @@ lazy(mega, 'rewind', () => {
             this.nodeDictionary[''] = Object.create(null);
             this.nodeDictionary[''].p = false;
             this.nodeChildrenDictionary = Object.create(null);
+            this.undecryptedNodes = Object.create(null);
             this.nodeTreeDictionary = Object.create(null);
             this.nodeTreeStateDictionary = Object.create(null);
             this.sizeTreeDictionary = Object.create(null);
@@ -695,7 +696,7 @@ lazy(mega, 'rewind', () => {
             mega.rewindUtils.task.complete('getRecords:tree:state:storage:read');
 
             logger.info(`Rewind.loadTreeCacheItem - #Rewind #API - TreeCache - Current state`,
-                        sequenceNumber, treeCacheState);
+                        sequenceNumber, treeCacheState.s, treeCacheState.lastSn, treeCacheState.lastTs);
 
             if (treeCacheState && treeCacheState.s === mega.rewindStorage.STATE_SN_END) {
                 logger.info(`Rewind.loadTreeCacheItem - #Rewind #API - TreeCache - Rewinding from DB`);
@@ -755,6 +756,7 @@ lazy(mega, 'rewind', () => {
             this.nodeDictionary[''] = Object.create(null);
             this.nodeDictionary[''].p = false;
             this.nodeChildrenDictionary = Object.create(null);
+            this.undecryptedNodes = Object.create(null);
             this.nodeTreeDictionary = Object.create(null);
             this.nodeTreeStateDictionary = Object.create(null);
             this.sizeTreeDictionary = Object.create(null);
@@ -771,7 +773,7 @@ lazy(mega, 'rewind', () => {
 
         // eslint-disable-next-line complexity
         async loadActionPacket(currentTimestamp, cacheSequenceNumber) {
-            const {treeCacheState} = this;
+            const {treeCacheState, nodeDictionary} = this;
             const dateData = Object.create(null);
             let isOutdated = false;
             let sn = null;
@@ -884,6 +886,10 @@ lazy(mega, 'rewind', () => {
                 const promiseSet = new Set();
                 let batchPromise = null;
 
+                let applied = 0;
+                let removals = 0;
+                let unusedSlots = 0;
+
                 logger.info(`Rewind.loadActionPacket - Processing ${packets.length} packets`);
                 mega.rewindUtils.task.start('getRecords:packet:prepare');
                 for (let i = 0; i < packets.length; i++) {
@@ -891,6 +897,7 @@ lazy(mega, 'rewind', () => {
                     const packet = packets[i];
                     if (!packet) {
                         // Since we set from 1, not 0, possibility of null value
+                        unusedSlots++;
                         continue;
                     }
 
@@ -926,6 +933,7 @@ lazy(mega, 'rewind', () => {
                             case 'd':
                                 prepareDateData(actionDateString, dateData);
                                 this.handleDeletePacket(dateData, actionPacket, actionDateString, itemTimestamp);
+                                removals++;
                                 break;
                         }
                         // end handle packets
@@ -937,11 +945,16 @@ lazy(mega, 'rewind', () => {
                                 promiseSet.add(batchPromise);
                             }
                         }
+                        applied++;
                     }
 
                     order++;
                 }
                 mega.rewindUtils.task.complete('getRecords:packet:prepare');
+
+                logger.info(`Rewind.loadActionPacket - Applied ${applied} of ${packets.length} packets, ` +
+                    `${unusedSlots} unused slot(s), ${removals} deletion(s), tree holds ` +
+                    `${Object.keys(nodeDictionary).length - 1} nodes`);
 
                 if ((sn && lastSn && lastSn !== sn) || (sn && !lastSn) || !treeCacheState.lastSn) {
                     // We fill in necessary details for
@@ -954,7 +967,7 @@ lazy(mega, 'rewind', () => {
                     batchPromise = mega.rewindStorage.saveTreeCacheSNState(cacheSequenceNumber, treeCacheState);
 
                     logger.info('Rewind.loadActionPacket - Saving tree cache state',
-                                cacheSequenceNumber, treeCacheState);
+                                cacheSequenceNumber, sn, currentTimestamp, order);
 
                     if (!promiseSet.has(batchPromise)) {
                         promiseSet.add(batchPromise);
@@ -1131,11 +1144,22 @@ lazy(mega, 'rewind', () => {
 
         prepareNode(node, nodeDictionary, nodeChildrenDictionary, decrypt, feedSizeData) {
             if (decrypt || typeof node.k === 'string') {
-                node = nodeDictionary[node.h] = crypto_decryptnode(node);
                 // TODO: Update record in DB
+                crypto_decryptnode(node);
+
+                if (!crypto_keyok(node)) {
+                    logger.warn(`Rewind.prepareNode - Could not decrypt ${node.h}, parent ${node.p}`);
+
+                    if (nodeDictionary === this.nodeDictionary) {
+                        this.undecryptedNodes[node.h] = node.p;
+                    }
+                    return;
+                }
             }
-            else {
-                nodeDictionary[node.h] = node;
+            nodeDictionary[node.h] = node;
+
+            if (nodeDictionary === this.nodeDictionary && this.undecryptedNodes[node.h]) {
+                delete this.undecryptedNodes[node.h];
             }
 
             if (nodeChildrenDictionary) {
@@ -1155,6 +1179,8 @@ lazy(mega, 'rewind', () => {
 
         removeNode(nodeHandle, nodeDictionary, nodeChildrenDictionary) {
             const node = nodeDictionary[nodeHandle];
+
+            delete this.undecryptedNodes[nodeHandle];
 
             if (!node) {
                 logger.info('Rewind.removeNode - node does not exist in dictionary', nodeHandle);
@@ -1637,7 +1663,7 @@ lazy(mega, 'rewind', () => {
             if (this.putQueue.length > FMDB_FLUSH_THRESHOLD) {
                 const batch = this.putQueue.splice(0, FMDB_FLUSH_THRESHOLD);
                 if (d) {
-                    logger.info('Flushing nodes');
+                    logger.info('Flushing nodes', batch.length);
                 }
 
                 for (let i = 0; i < batch.length; i++) {
@@ -1654,6 +1680,7 @@ lazy(mega, 'rewind', () => {
             this.treeCacheState = Object.create(null);
             this.nodeDictionary = Object.create(null);
             this.nodeChildrenDictionary = Object.create(null);
+            this.undecryptedNodes = Object.create(null);
             this.nodeTreeDictionary = Object.create(null);
             this.nodeTreeStateDictionary = Object.create(null);
             this.sizeTreeDictionary = Object.create(null);

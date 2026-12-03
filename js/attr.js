@@ -1446,7 +1446,8 @@
                 }
             });
         };
-        uaPacketParserHandler['^!csp'] = () => 'csp' in window && csp.init();
+        uaPacketParserHandler['^!csp'] = () => 'csp' in window &&
+            csp.init().then(() => mBroadcaster.sendMessage('csp:settingsSaved')).catch(dump);
 
         uaPacketParserHandler['*!cam'] = function(userHandle) {
 

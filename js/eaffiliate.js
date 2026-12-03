@@ -97,6 +97,10 @@ mBroadcaster.once('startMega', () => {
         delete localStorage.eAff;
     };
 
+    // Initialise the cookie settings ahead of signing in, doing it meanwhile may prompt to reconfigure them.
+    const gdata = parse(sessionStorage.gAdsAttr || localStorage.gAdsAttr);
+    const adCookies = gdata && gdata.obref && 'csp' in window && csp.init().catch(dump);
+
     /**
      * Save the event to the user's attribute, then clear the stored value from storage.
      *
@@ -115,18 +119,41 @@ mBroadcaster.once('startMega', () => {
         }
 
         // gAds attr setting
-        const gdata = parse(localStorage.gAdsAttr || sessionStorage.gAdsAttr);
-
         if (gdata && typeof gdata === 'object') {
             gdata.ts = gdata.gclts;
             delete gdata.gclts;
 
-            mega.attr.set2(null, 'etrac', JSON.stringify(gdata), mega.attr.PRIVATE_UNENCRYPTED, true).then(() => {
+            Promise.resolve(adCookies).then(() => {
+
+                // obref is only sent while advertising cookies are accepted.
+                if (!(adCookies && csp.has('ad'))) {
+                    delete gdata.obref;
+                }
+
+                return mega.attr.set2(null, 'etrac', JSON.stringify(gdata), mega.attr.PRIVATE_UNENCRYPTED, true);
+            }).then(() => {
                 delete sessionStorage.gAdsAttr;
                 delete localStorage.gAdsAttr;
             }).catch(nop);
         }
     };
+
+    const dropObref = async() => {
+
+        // Our own action packets do not refresh u_attr, ^!etrac may have been written since 'ug'.
+        delete u_attr['^!etrac'];
+
+        const etrac = parse(await mega.attr.get(u_handle, 'etrac', mega.attr.PRIVATE_UNENCRYPTED, true));
+
+        if (etrac && etrac.obref) {
+
+            delete etrac.obref;
+
+            await mega.attr.set2(null, 'etrac', JSON.stringify(etrac), mega.attr.PRIVATE_UNENCRYPTED, true);
+        }
+    };
+
+    mBroadcaster.addListener('csp:settingsSaved', () => u_handle && !csp.has('ad') && dropObref().catch(nop));
 
     if (sessionStorage.cjevent) {
         sessionStorage.eAff = JSON.stringify({
@@ -148,5 +175,11 @@ mBroadcaster.once('startMega', () => {
     }
     else {
         setAttr();
+
+        // ^!csp as given by 'ug', 8 = advertising cookies.
+        // not calling csp.init to avoid showing cookie dialog to every user unnecessarily.
+        if (!gdata && Object(parse(u_attr['^!etrac'])).obref && !(u_attr['^!csp'] & 8)) {
+            dropObref().catch(nop);
+        }
     }
 });

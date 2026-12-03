@@ -3310,9 +3310,6 @@ FileManager.prototype.onSectionUIOpen = function(id) {
         case 'albums':
             tmpId = 'gallery';
             break;
-        case 'discovery':
-            tmpId = 'cloud-drive';
-            break;
         default:
             if (M.isDynPage(id)) {
                 const {location} = M.dynContentLoader[id].options;
@@ -3652,6 +3649,10 @@ FileManager.prototype.initStatusBarLinks = function() {
             mega.ui.mShareDialog.init($.selected[0]);
         }
         else if (this.classList.contains('link')) {
+            if (M.isAlbumsPage(1)) {
+                mega.gallery.albums.addShare([...$.selected]);
+                return false;
+            }
             M.getLinkAction();
         }
         else if (this.classList.contains('copy-link')) {
@@ -3690,6 +3691,11 @@ FileManager.prototype.initStatusBarLinks = function() {
                 return false;
             }
 
+            if (M.isAlbumsPage(1)) {
+                mega.gallery.albums.openDialog('RemoveAlbumDialog', [...$.selected]);
+                return false;
+            }
+
             closeDialog();
             fmremove();
 
@@ -3704,7 +3710,18 @@ FileManager.prototype.initStatusBarLinks = function() {
                 return false;
             }
 
-            M.contextMenuUI(e, 1);
+            if (M.isAlbumsPage(1)) {
+                mega.gallery.albums.store[$.selected[0]].cellEl.el.dispatchEvent(new MouseEvent('contextmenu', {
+                    bubbles: true,
+                    clientX: e.clientX,
+                    clientY: e.clientY,
+                    relatedTarget: this
+                }));
+            }
+            else {
+                M.contextMenuUI(e, 1);
+            }
+
             this.classList.add('c-opened');
             if (M.isGalleryPage()) {
                 eventlog(501105);
@@ -3739,9 +3756,16 @@ FileManager.prototype.initStatusBarLinks = function() {
             if (M.isInvalidUserStatus()) {
                 return false;
             }
-            if (M.dcd[$.selected[0]]) {
-                mega.devices.ui.renameDevice();
-                return;
+            if (M.isAlbumsPage(1)) {
+                mega.gallery.albums.openDialog('AlbumNameDialog', $.selected[0]);
+                return false;
+            }
+            if (M.onDeviceCenter) {
+                const section = mega.devices.ui.getRenderSection();
+                if (section === 'device-centre-devices') {
+                    mega.devices.ui.renameDevice();
+                    return;
+                }
             }
             renameDialog();
         }

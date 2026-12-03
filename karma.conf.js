@@ -57,6 +57,7 @@ module.exports = function(config) {
         'js/utils/media.js',
         'js/utils/network.js',
         'js/utils/s4.js',
+        'js/utils/sets.js',
         'js/utils/timers.js',
         'js/utils/watchdog.js',
         'js/utils/webgl.js',

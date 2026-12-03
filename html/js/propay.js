@@ -136,6 +136,7 @@ pro.propay = {
         return (this.gateSupportsTrial || !this.currentGateway)
             && !pro.propay.discountInfo
             && this.onPropayPage()
+            && !this.alreadyOnTrial
             && (this.planObj && this.planObj.trial);
     },
 
@@ -344,8 +345,8 @@ pro.propay = {
     },
 
     /**
-     * Whether the purchase in flight charges the saved card, i.e. the utc call carries extra.pmid
-     * @returns {Boolean} True when the saved card is the selected payment method
+     * Whether the saved card is selected now (a Stripe sale started now sends its pmid)
+     * @returns {Boolean} True when the saved card is selected and no payment button is in use
      */
     usedSavedCard() {
         'use strict';
@@ -504,7 +505,7 @@ pro.propay = {
         this.updateContinueDisabled();
 
         const hideWarning = (!!this.shouldShowTrial() === !!this.planObj.trial) || !!pro.propay.discountInfo;
-        $('.free-trial-unsupported', this.$page).toggleClass('hidden', hideWarning);
+        $('.free-trial-unsupported', this.$page).toggleClass('hidden', hideWarning || !!this.alreadyOnTrial);
 
         this.updateCountryMismatchWarning();
 
@@ -515,8 +516,9 @@ pro.propay = {
     * Process results from the API User Transaction Complete call
     * @param {Object|Number} utcResult The results from the UTC call or a negative number on failure
     * @param {String} saleId The sale ID
+    * @param {Boolean} [savedCardSale] Whether the utc call sent the saved card's pmid
     */
-    async processUtcResults(utcResult, saleId) {
+    async processUtcResults(utcResult, saleId, savedCardSale) {
         'use strict';
 
         this.sca = utcResult.sca ? {utcResult, saleId} : false;
@@ -532,7 +534,7 @@ pro.propay = {
         // If the payment fails the welcome dialog will check if the user has a pro plan, and as such should still
         // work as expected.
         if (!welDlgAttr) {
-            mega.attr.set('welDlg', 1, -2, true);
+            mega.attr.set('welDlg', 1, -2, true).catch(dump);
         }
 
         pro.propay.setContinuebuttonText();
@@ -598,7 +600,7 @@ pro.propay = {
 
             case addressDialog.gatewayId_stripe:
                 if (!this.sca) {
-                    addressDialog.processUtcResult(utcResult, true, saleId);
+                    addressDialog.processUtcResult(utcResult, true, saleId, savedCardSale);
                 }
                 break;
         }
@@ -649,6 +651,9 @@ pro.propay = {
         }
 
         this.skItems.continueBtn.startLoad('purchase');
+
+        // The card choice as this sale starts (saved card id or false); it can change while uts/utc are in flight
+        const savedCardId = this.usedSavedCard() && this.savedCard.id;
 
         // TODO: Show inline loading dialog for stripe and bitcoin
 
@@ -792,8 +797,8 @@ pro.propay = {
                 pro.lastPaymentProviderId = addressDialog.gatewayId_stripe;
 
                 // Do not set pmid if user is not using a saved card
-                if (this.usedSavedCard()) {
-                    extra.pmid = this.savedCard.id;
+                if (savedCardId) {
+                    extra.pmid = savedCardId;
                 }
                 if (!this.currentGateway.supportsRecurring) {
                     extra.recurring = false;
@@ -804,7 +809,7 @@ pro.propay = {
             return true;
         };
 
-        // Set once the utc call carries a pmid, so the catch below can confirm a reported failure
+        // Set once the utc call carries a pmid, so a reported failure can be confirmed
         let savedCardSaleId = null;
 
         // Setup the 'uts' API request
@@ -815,6 +820,12 @@ pro.propay = {
                     if (d) {
                         console.warn('Gateway was changed during loading, do not proceed');
                     }
+                    return;
+                }
+
+                if ((this.usedSavedCard() && this.savedCard.id) !== savedCardId) {
+                    pro.log('sendPurchaseToApi: card choice changed during uts, sale dropped');
+                    this.skItems.continueBtn.endLoad('purchase');
                     return;
                 }
 
@@ -885,7 +896,13 @@ pro.propay = {
                         addressDialog.closeStripeWidget();
                         return;
                     }
-                    this.processUtcResults(result, saleId).then(() => {
+                    // EUR 0 is a completed sale, so it still shows its result
+                    if (!savedCardId && this.usedSavedCard() && result.EUR !== 0) {
+                        pro.log('sendPurchaseToApi: saved card chosen during utc, card form not loaded');
+                        this.skItems.continueBtn.endLoad('purchase');
+                        return;
+                    }
+                    return this.processUtcResults(result, saleId, !!savedCardSaleId).then(() => {
                         const shouldEndLoading = [
                             bitcoinDialog.gatewayId,
                             cardDialog.gatewayId,
@@ -896,16 +913,23 @@ pro.propay = {
                         if (shouldEndLoading.includes(pro.lastPaymentProviderId)) {
                             this.skItems.continueBtn.endLoad('purchase');
                         }
-                        eventlog(501135, JSON.stringify({
-                            gateway: pro.propay.currentGateway.gatewayName,
-                            loadingTime: Math.round(performance.now() - startTime)
-                        }));
-
+                        // Null when propay was re-entered while the result was handled
+                        if (pro.propay.currentGateway) {
+                            eventlog(501135, JSON.stringify({
+                                gateway: pro.propay.currentGateway.gatewayName,
+                                loadingTime: Math.round(performance.now() - startTime)
+                            }));
+                        }
                     });
                 });
             })
             .catch((ex) => {
 
+                if (!savedCardId && this.usedSavedCard()) {
+                    pro.log('sendPurchaseToApi: new-card sale failed after saved card chosen, error dropped', ex);
+                    this.skItems.continueBtn.endLoad('purchase');
+                    return;
+                }
                 if (savedCardSaleId) {
                     return addressDialog.recoverSavedCardSale(savedCardSaleId)
                         .catch(() => {
@@ -1106,15 +1130,8 @@ pro.propay = {
             .then(({currentSub, currentSubMobile}) => {
 
                 if (!shouldShowWarning) {
-                    // If the user has a current subscription, and the current subscription is a trial
-                    // show the warning if the subscription was made on a mobile device
-                    if (currentSub.is_trial) {
-                        shouldShowWarning = !!currentSubMobile;
-                    }
-                    // Else if the user has a current paid subscription, show the warning
-                    else if (currentSub) {
-                        shouldShowWarning = true;
-                    }
+                    // A trial sub too: it renews into a paid one, and a failed renewal is still retried
+                    shouldShowWarning = !!currentSub;
                 }
 
                 // If the warning should not be shown, or the user has left the payment page, resolve with 0
@@ -1142,8 +1159,13 @@ pro.propay = {
                     },
                     titleClasses: 'pt-4',
                     setContent() {
-                        this.title = title || pro.propay.warningStrings[featureNum].added_title;
-                        const text = body || pro.propay.warningStrings[featureNum].to_disable_text;
+                        const strings = pro.propay.warningStrings[featureNum];
+                        this.title = title || strings.added_title;
+                        const text = body || pro.propay.getHeldSubsBody(
+                            !!currentSubMobile,
+                            strings.auto_cancel_text,
+                            strings.to_disable_text
+                        );
 
                         if (is_mobile) {
                             const mobileTextWrapper = document.createElement('div');
@@ -1171,16 +1193,10 @@ pro.propay = {
         await pro.propay.getUserPlanInfo();
 
         return userFeatures.filter(feature => {
-            const {currentSub, currentSubMobile} =
-                pro.propay.checkUserFeature(pro.propay.planNumsByName[feature]);
+            const {currentSub} = pro.propay.checkUserFeature(pro.propay.planNumsByName[feature]);
 
-            if (currentSub && currentSub.is_trial) {
-                return !!currentSubMobile;
-            }
-            else if (currentSub) {
-                return true;
-            }
-            return false;
+            // A trial sub too: it renews into a paid one, and a failed renewal is still retried
+            return !!currentSub;
         });
     },
 
@@ -1219,15 +1235,25 @@ pro.propay = {
                         }
                         else if (numValidFeatures === 2) {
                             const planNumsByName = pro.propay.planNumsByName;
-                            const feature1Name = pro.getProPlanName(planNumsByName[validFeatures[0]]);
-                            const feature2Name = pro.getProPlanName(planNumsByName[validFeatures[1]]);
+
+                            // VPN first, as the body names them
+                            const feature1Name = pro.getProPlanName(planNumsByName.vpn);
+                            const feature2Name = pro.getProPlanName(planNumsByName.pwm);
                             shouldShowWarning = true;
                             title = l.already_have_two_features_h
                                 .replace('%1', feature1Name)
                                 .replace('%2', feature2Name);
-                            body = l.already_have_two_features_b
-                                .replace('%1', feature1Name)
-                                .replace('%2', feature2Name);
+
+                            const storeSub = validFeatures.some(f =>
+                                pro.propay.checkUserFeature(planNumsByName[f]).currentSubMobile);
+
+                            body = pro.propay.getHeldSubsBody(
+                                storeSub,
+                                l.vpn_pwm_auto_cancel_on_purchase,
+                                l.already_have_two_features_b
+                                    .replace('%1', feature1Name)
+                                    .replace('%2', feature2Name)
+                            );
                         }
                         else if (numValidFeatures > 2) {
                             // Currently awaiting content and logic for this case, as we only have 2 features so far
@@ -1238,7 +1264,7 @@ pro.propay = {
                             featureNum = pro.propay.planNumsByName[feature];
                         }
                         pro.propay.checkStatusAndShowDialog(featureNum, shouldShowWarning, title, body, resolve);
-                    });
+                    }).catch(() => resolve(0));
                 }
             }
             else if (pro.proplan2.getUserFeature(feature)) {
@@ -1251,6 +1277,45 @@ pro.propay = {
         });
     },
 
+    /**
+     * Pick the body of the warning on a validPurchases plan's page for a user with a MEGA VPN and/or MEGA Pass sub
+     * @param {Boolean} storeSub Whether one of the subs was bought through the App Store or Google Play
+     * @param {String} autoCancelText Says the subs are cancelled automatically when this plan is bought
+     * @param {String} cancelText Asks the user to cancel the subs
+     * @returns {String} The body to show
+     */
+    getHeldSubsBody(storeSub, autoCancelText, cancelText) {
+        'use strict';
+
+        // Mini plans act as non-Pro, so buying one does not cancel a VPN or Pass sub
+        if (!pro.filter.simple.includesFeature.has(pro.propay.planNum)) {
+            return cancelText;
+        }
+
+        // The API cancels a web sub when this plan is bought, but a store sub must be cancelled there
+        return storeSub ? l.warning_has_subs_with_3p : autoCancelText;
+    },
+
+    /**
+     * Work out whether the user already holds the feature they are about to buy
+     * @param {Object|false} currentSub The user's subscription to the feature
+     * @param {Object|false} currentPlan The user's plan for the feature, only set when there is no subscription
+     * @param {Number} now The current time, in seconds
+     * @returns {'paid'|'trial'|false} What the user already holds, or false if buying it is fine
+     */
+    getHeldFeatureStatus(currentSub, currentPlan, now) {
+        'use strict';
+
+        if ((currentSub && !currentSub.is_trial) || (currentPlan && !currentPlan.is_trial)) {
+            return 'paid';
+        }
+
+        // A cancelled trial runs on until it expires, so it is still a trial the user is on
+        const trialEnd = currentSub ? currentSub.next : currentPlan && currentPlan.expires;
+
+        return trialEnd >= now ? 'trial' : false;
+    },
+
     async checkFeatureEligibility(userHasFeature, planHasFeature, feature) {
         'use strict';
 
@@ -1259,10 +1324,6 @@ pro.propay = {
         let btnLabel;
         let btnLabelCancel;
         let canContinue = false;
-
-        const statusIsNotTrial = (sub, plan) => {
-            return (sub && !sub.is_trial) || (plan && !plan.is_trial);
-        };
 
         const isProUser = u_attr && u_attr.p && !u_attr.b;
         const warningStrings = pro.propay.warningStrings[feature];
@@ -1286,11 +1347,28 @@ pro.propay = {
             }
             else if (planHasFeature) {
 
-                const {currentSub, currentPlan} = await pro.propay.checkCurrentFeatureStatus(feature);
+                const {currentSub, currentSubMobile, currentPlan} =
+                    await pro.propay.checkCurrentFeatureStatus(feature);
+                const heldStatus = pro.propay.getHeldFeatureStatus(currentSub, currentPlan, unixtime());
 
-                if (statusIsNotTrial(currentSub, currentPlan)) {
+                if (heldStatus === 'paid') {
                     blockerTitle = warningStrings.added_title;
                     blockerText = warningStrings.added_text;
+                }
+                else if (heldStatus === 'trial') {
+                    blockerTitle = warningStrings.on_trial_title;
+
+                    // A store trial is not cancelled by buying on the web, so the store warning wins
+                    blockerText = currentSubMobile ? l.warning_has_subs_with_3p : l.free_trial_active_charged_today;
+                    btnLabel = l.subscribe_and_pay;
+                    btnLabelCancel = l.msg_dlg_cancel;
+                    canContinue = true;
+
+                    // Subscribe and pay charges now, though the API still offers a store trial user a trial;
+                    // a late reply from another propay page must not mark this one
+                    if (feature === pro.propay.planNum) {
+                        pro.propay.alreadyOnTrial = true;
+                    }
                 }
             }
         }
@@ -1517,7 +1595,8 @@ pro.propay = {
         if (gate.gatewayId === 19) {
 
             if (gate.gatewayName === 'stripeAP') {
-                if (trial) {
+                // Apple Pay has no trials, so it is dropped only when the page will start one
+                if (trial && !this.alreadyOnTrial) {
                     return false;
                 }
                 delete gate.supportsTrial;
@@ -2469,6 +2548,13 @@ pro.propay = {
 
             this.useSavedCard = selected === 'saved';
 
+            // A card typed into Add card must not stay in the page once the saved card is chosen
+            if (this.useSavedCard) {
+                addressDialog.closeStripeWidget();
+                // The removed form can no longer post the loading end that releases Subscribe
+                this.skItems.continueBtn.endLoad('purchase');
+            }
+
             this.updatePayment();
         });
 
@@ -3146,6 +3232,10 @@ pro.propay = {
                 pro.propay.showLoadingOverlay('processing');
                 addressDialog.validateAndPay(pro.propay.initBillingInfo, false, true);
 
+                // Without a payment button the API charges the saved card, so no iframe in the page may submit too
+                if (this.usedSavedCard()) {
+                    return;
+                }
             }
             const iframe = document.getElementById('stripe-widget');
             if (iframe && iframe.contentWindow) {
@@ -3884,6 +3974,8 @@ pro.propay = {
         delete pro.propay.discountInfo;
         delete pro.propay.instantDiscount;
         delete pro.propay.planObj;
+        delete pro.propay.currentPlanData;
+        delete pro.propay.alreadyOnTrial;
 
         let discountInfo = pro.propay.getDiscount();
         if (discountInfo && discountInfo.used) {
@@ -4141,6 +4233,11 @@ pro.propay = {
         return api.screq(rftRequest).then(({result}) => {
             if (this.currentGateway.gatewayId !== addressDialog.gatewayId_stripe) {
                 console.warn('Payment type changed during loading');
+                return;
+            }
+            if (!extra.pmid && this.usedSavedCard()) {
+                pro.log('redeemFreeTrial: saved card chosen during rft, card form not loaded');
+                this.skItems.continueBtn.endLoad('purchase');
                 return;
             }
             // EEXIST inside url means trial already used; on utc/uts it means discount already redeemed.
@@ -4895,13 +4992,17 @@ lazy(pro.propay, 'warningStrings', () => {
             is_attached_text: l.vpn_is_attached_text,
             added_text: l.vpn_added_text,
             added_title: l.vpn_added_title,
+            on_trial_title: l.vpn_already_on_trial_title,
             to_disable_text: l.vpn_to_disable_text,
+            auto_cancel_text: l.vpn_auto_cancel_on_purchase,
         },
         [pro.ACCOUNT_LEVEL_FEATURE_PWM]: {
             is_attached_text: l.pwm_is_attached_text,
             added_text: l.pwm_added_text,
             added_title: l.pwm_added_title,
+            on_trial_title: l.pwm_already_on_trial_title,
             to_disable_text: l.pwm_to_disable_text,
+            auto_cancel_text: l.pwm_auto_cancel_on_purchase,
         },
         balance: l.balance_only_one_off,
         discountMonthly: l.only_available_monthly,

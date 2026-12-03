@@ -557,7 +557,7 @@ lazy(mega, 'linkImport', () => {
                 label: l.url_import_add_links_label,
                 customContent() {
 
-                    importTarget = M.currentdirid;
+                    importTarget = M.isGalleryPage() ? M.RootID : M.currentdirid;
 
                     const container = document.createElement('div');
                     const description = document.createElement('div');

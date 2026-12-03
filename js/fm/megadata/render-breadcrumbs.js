@@ -49,7 +49,10 @@
             return;
         }
 
-        let items = this.getPath(fileHandle || this.currentdirid);
+        const device = M.dcd[fileHandle];
+
+        // a device owns no ufs-parent to walk up to, its path is device centre
+        let items = device ? device.getPath() : this.getPath(fileHandle || this.currentdirid);
         const isAlbum = !pfid && this.isAlbumsPage(2, fileHandle);
 
         if (M.onDeviceCenter) {

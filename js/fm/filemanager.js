@@ -546,6 +546,9 @@ FileManager.prototype.fireFMDependantActions = function() {
             M.importFileLink(dl_import[0], dl_import[1], dl_import[3], dl_import[2]).catch(dump);
             self.dl_import = false;
         }
+
+        // Resume the pending save-to-MEGA; the folder picker is only available in the FM
+        tryCatch(() => mega.zipBrowser.resumePendingSave().catch(dump))();
     });
 };
 

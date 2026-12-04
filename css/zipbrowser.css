@@ -22,36 +22,39 @@
 }
 
 .zip-explorer-overlay {
-    position: absolute;
-    top: 0;
-    right: 0;
+    background: var(--mobile-page-background);
     bottom: 0;
-    left: 0;
-    z-index: 100;
+    color: var(--mobile-text-secondary);
     display: flex;
     flex-direction: column;
-    background: var(--surface-grey-1);
-    color: var(--text-color-high);
-    font: inherit;
+    left: 0;
+    position: absolute;
+    right: 0;
+    top: 0;
+    z-index: 100;
+}
+
+.rtl .zip-explorer-overlay {
+    direction: rtl;
 }
 
 .zip-explorer-breadcrumb {
-    display: flex;
     align-items: center;
+    display: flex;
     flex: 0 0 auto;
-    padding: 8px 16px;
-    border-bottom: 1px solid var(--stroke-grey-2);
+    overflow: hidden;
+    padding: 8px 24px;
 }
 
-/* `gap` (flexbox-gap) is unsupported on older browsers; use child margins. */
 .zip-explorer-breadcrumb > * + * {
     margin-left: 8px;
 }
 
 .zip-explorer-badge {
-    display: inline-flex;
     align-items: center;
     color: var(--label-orange);
+    display: inline-flex;
+    flex: 0 0 auto;
 }
 
 .zip-explorer-badge .sprite-fm-mono {
@@ -60,34 +63,48 @@
 }
 
 .zip-explorer-crumbs {
-    display: inline-flex;
     align-items: center;
+    display: inline-flex;
     min-width: 0;
-    font-size: 14px;
+    overflow: hidden;
 }
 
 .zip-explorer-crumb {
+    color: var(--mobile-text-secondary);
+    cursor: pointer;
+    flex: 0 0 auto;
     max-width: 240px;
     overflow: hidden;
-    white-space: nowrap;
-    text-overflow: ellipsis;
-    color: var(--text-color-medium);
     text-decoration: none;
-    cursor: pointer;
-}
-
-.zip-explorer-crumb:hover {
-    text-decoration: underline;
+    text-overflow: ellipsis;
+    white-space: nowrap;
 }
 
 .zip-explorer-crumb:last-child {
-    color: var(--text-color-high);
-    font-weight: 600;
+    color: var(--mobile-text-primary);
+    flex-shrink: 0;
+    font-weight: 700;
+    max-width: 100%;
+}
+
+.zip-explorer-crumbs.truncated .zip-explorer-crumb:last-child {
+    flex-shrink: 1;
+    min-width: 0;
 }
 
 .zip-explorer-sep {
+    --icon-size: 16px;
+    --mask-color: var(--mobile-icon-secondary);
+    flex: 0 0 auto;
     margin: 0 4px;
-    color: var(--text-color-medium);
+}
+
+.rtl .zip-explorer-sep {
+    transform: rotate(180deg);
+}
+
+.zip-explorer-crumb-folded {
+    flex: 0 0 auto;
 }
 
 .zip-explorer-spacer {
@@ -95,80 +112,160 @@
 }
 
 .zip-explorer-close {
-    display: inline-flex;
     align-items: center;
+    background: none;
+    flex: 0 0 auto;
+    border: none;
+    cursor: pointer;
+    display: inline-flex;
     justify-content: center;
     padding: 4px;
-    border: none;
-    background: none;
-    cursor: pointer;
 }
 
 .zip-explorer-close .sprite-fm-mono {
     --icon-size: 24px;
-    --mask-color: var(--text-color-medium);
+    --mask-color: var(--mobile-icon-secondary);
 }
 
 .zip-explorer-close:hover .sprite-fm-mono {
-    --mask-color: var(--text-color-high);
+    --mask-color: var(--mobile-icon-primary);
 }
 
 .zip-explorer-status {
+    align-items: center;
+    color: var(--mobile-text-secondary);
+    display: flex;
+    flex-direction: column;
+    margin: auto;
     padding: 32px;
     text-align: center;
-    color: var(--text-color-medium);
+}
+
+.zip-explorer-status .loader {
+    --icon-size: 30px;
+    --mask-color: var(--icon-inactive);
+    animation: rotate 1s linear infinite;
+}
+
+.zip-explorer-status .loader + span {
+    display: block;
+    margin: 12px 0;
 }
 
 .zip-explorer-grid {
     flex: 1 1 auto;
     overflow: auto;
-    padding: 8px 16px;
+    position: relative;
 }
 
 .zip-explorer-row {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) 120px 110px 180px;
-    gap: 8px;
     align-items: center;
-    padding: 6px 4px;
-    border-bottom: 1px solid var(--surface-grey-2);
+    border-bottom: 1px solid var(--mobile-border-subtle);
+    display: grid;
+    font: var(--text-body2);
+    gap: 8px;
+    grid-template-columns: minmax(0, 1fr) 120px 110px 180px 32px;
+    padding: 4px 24px;
     user-select: none;
+}
+
+.zip-explorer-row * {
+    user-select: none !important;
 }
 
 .zip-explorer-row > div {
     overflow: hidden;
-    white-space: nowrap;
     text-overflow: ellipsis;
+    white-space: nowrap;
 }
 
 .zip-explorer-row .col-name {
-    display: flex;
     align-items: center;
+    display: flex;
 }
 
-/* `gap` (flexbox-gap) is unsupported on older browsers; use child margins. */
-.zip-explorer-row .col-name > * + * {
-    margin-left: 8px;
+.zip-explorer-row:not(.zip-explorer-header) .col-name {
+    color: var(--mobile-text-primary);
+    font: var(--text-body1);
 }
+
+.zip-explorer-row:not(.zip-explorer-header) > * {
+    padding: 0 4px;
+}
+
+.zip-explorer-row > * > * + * {
+    margin-inline-start: 8px;
+}
+
+.zip-explorer-overlay.unopened .zip-explorer-row {
+    grid-template-columns: minmax(0, 1fr) 180px 32px;
+}
+
+.zip-explorer-overlay.unopened .col-type,
+.zip-explorer-overlay.unopened .col-date {
+    display: none;
+}
+
 
 .zip-explorer-name {
     min-width: 0;
     overflow: hidden;
-    white-space: nowrap;
     text-overflow: ellipsis;
+    white-space: nowrap;
 }
 
 .zip-explorer-row .item-type-icon {
     --icon-size: 24px;
     flex: 0 0 auto;
+    margin-inline-start: -2px;
 }
 
+.zip-explorer-row .grid-url-arrow {
+    display: block;
+    height: 24px;
+    opacity: 0;
+    position: static;
+    width: 24px;
+}
+
+.zip-explorer-row:hover .grid-url-arrow {
+    opacity: 1;
+}
+
+.zip-explorer-row .grid-url-arrow i {
+    --icon-size: 16px;
+    --mask-color: var(--mobile-text-primary);
+    background-color: var(--mobile-page-background);
+    border-radius: 2px;
+    box-sizing: content-box;
+    cursor: pointer;
+    padding: 4px;
+    position: relative;
+}
+
+.zip-explorer-row .grid-url-arrow:hover i {
+    background-color: var(--mobile-button-outline-background-hover);
+}
+
+.zip-explorer-row.zip-explorer-header .arrow {
+    height: auto;
+    padding: 21px 4px 17px;
+}
+
+.zip-explorer-row.zip-explorer-header .arrow:hover {
+    --mask-color: var(--mobile-icon-primary);
+    background: var(--mobile-surface-1);
+    color: var(--mobile-text-privary);
+    font-weight: 700;
+}
+
+/* Sits outside .zip-explorer-grid (see _render()) so it doesn't scroll away with the
+   entries - as a direct child of the flex column it must not be shrunk either. */
 .zip-explorer-header {
-    border-bottom: 2px solid var(--stroke-grey-2);
-    color: var(--text-color-medium);
-    font-size: 12px;
-    font-weight: 600;
-    letter-spacing: 0.04em;
+    border-bottom: 1px solid var(--mobile-border-subtle);
+    color: var(--mobile-text-secondary);
+    flex: 0 0 auto;
+    padding: 0 24px;
 }
 
 .zip-explorer-folder,
@@ -176,15 +273,37 @@
     cursor: pointer;
 }
 
-.zip-explorer-folder:hover,
-.zip-explorer-file:hover {
-    background: var(--surface-grey-2);
+.zip-explorer-row.ui-selected {
+    background: var(--mobile-surface-2);
+    border-color: var(--mobile-surface-2);
+    box-shadow: inset 4px 0 0 var(--mobile-border-brand);
+}
+
+.zip-explorer-row:not(.zip-explorer-header):hover {
+    background: var(--mobile-surface-1);
+    border-color: var(--mobile-surface-1);
 }
 
 .zip-explorer-empty {
+    align-items: center;
+    box-sizing: border-box;
+    color: var(--mobile-text-primary);
+    display: flex;
+    flex-direction: column;
+    font: var(--text-h2-bold);
+    height: 100%;
+    justify-content: center;
     padding: 24px;
     text-align: center;
-    color: var(--text-color-medium);
+}
+
+.zip-explorer-empty .section-icon {
+    background: url("../images/mega/empty/empty-folder.webp") center / contain no-repeat;
+    display: block;
+    height: 100%;
+    margin: 0 auto 1.5rem;
+    max-height: 12rem;
+    width: 100%;
 }
 
 /* Zip-browser downloads are synthetic transfers (not in dlQueue), so the
@@ -197,9 +316,21 @@
     display: none !important;
 }
 
-.zip-explorer-lock {
+.zip-explorer-overlay .col-name i {
     --icon-size: 16px;
-    --mask-color: var(--text-color-medium);
+    --mask-color: var(--mobile-icon-secondary);
     flex: 0 0 auto;
     margin-left: 4px;
+}
+
+.zip-context-menu .text-box-wrapper {
+    white-space: nowrap;
+}
+
+@media only screen and (max-width: 900px) {
+    
+    .zip-explorer-overlay.unopened .zip-explorer-row {
+        grid-template-columns: minmax(0, 1fr) 110px 32px;
+    }
+    
 }

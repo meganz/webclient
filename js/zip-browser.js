@@ -56,6 +56,7 @@
  *     openArchive(node)   Open a .zip/.tar/.gz node. Returns Promise<Boolean>.
  *     close()             Tear down the zip view and restore the FM.
  *     navigateTo(path)    Navigate to a sub-path inside the open archive.
+ *     ownsState(state)    Whether a popped history entry belongs to the open archive.
  *
  * MEGA LIMITED - Internal development.
  */
@@ -98,6 +99,12 @@ lazy(mega, 'zipBrowser', () => {
     // user to use a browser that supports streaming saves.
     const DOWNLOAD_BUFFER_CAP = 512 * 1024 * 1024;
 
+    // sessionStorage key for passing a save-to-MEGA request from a file link to the FM
+    const PENDING_SAVE_KEY = 'zipimp';
+
+    // Marks a cancelled transfer, so its failure isn't reported as an error
+    const CANCELLED = 'zip-transfer-cancelled';
+
     // Monotonic counter to make each synthetic TPW download transfer id unique.
     let downloadSeq = 0;
 
@@ -105,7 +112,8 @@ lazy(mega, 'zipBrowser', () => {
     const utf8Decoder = new TextDecoder('utf-8', {fatal: false});
 
     // Display glyphs built from char codes to keep this source file ASCII-only.
-    const CRUMB_SEP = ` ${String.fromCharCode(0x203A)} `;   // ' > ' breadcrumb separator
+    const CRUMB_SEP = ` ${String.fromCharCode(0x203A)} `;   // ' > ', for plain-text paths only
+    const CRUMB_ELLIPSIS = String.fromCharCode(0x2026);     // horizontal ellipsis
     const EMPTY_CELL = String.fromCharCode(0x2014);         // em-dash placeholder for empty cells
 
     // Styling lives in css/zipbrowser.css (registered in secureboot.js).
@@ -120,9 +128,27 @@ lazy(mega, 'zipBrowser', () => {
              * The active session, or null if no zip is open.
              * @type {?{node: Object, format: String, dlData: Object,
              *         entries: Array, tree: Object, path: String,
-             *         container: HTMLElement, onPopState: Function, pageChangeListener: String}}
+             *         container: HTMLElement, pageChangeListener: Array}}
              */
             this.active = null;
+
+            /**
+             * Callbacks for dismissing context menus on standalone hosts
+             * @type {?Object}
+             */
+            this.menuDismissal = null;
+
+            /**
+             * Last opened archive, so a Forward can bring back one a Back has closed
+             * @type {?{node: Object, options: Object}}
+             */
+            this.lastSession = null;
+
+            /**
+             * popstate handler, outliving the session it was installed for
+             * @type {?Function}
+             */
+            this.historyWatcher = null;
         }
 
         // ---------------------------------------------------------------------
@@ -162,11 +188,23 @@ lazy(mega, 'zipBrowser', () => {
         }
 
         /**
+         * Tells whether a popped history entry belongs to the open archive session.
+         * @param {Object} state History entry state
+         * @returns {Boolean} true when the entry is one of ours
+         */
+        ownsState(state) {
+            const {zipBrowser} = Object(state);
+
+            return !!zipBrowser && !!this.active && zipBrowser.handle === this.active.node.h;
+        }
+
+        /**
          * Open an archive file node (.zip/.tar/.gz) as a read-only folder view.
          * @param {Object} node MEGA file node (must have a decrypted key in node.k)
+         * @param {Object} options Optional host and display settings
          * @returns {Promise<Boolean>} true on success, false on failure
          */
-        async openArchive(node) {
+        async openArchive(node, options) {
             if (typeof node === 'string') {
                 node = M.getNodeByHandle(node);
             }
@@ -177,14 +215,32 @@ lazy(mega, 'zipBrowser', () => {
                 }
                 return false;
             }
-            eventlog(501257);   // archive opened in the zip browser
+            const {deferred, headless} = options || {};
+
+            // A deferred session reports when the archive is actually opened, and a headless
+            // one is resuming a save rather than browsing
+            if (!deferred && !headless) {
+                eventlog(501257); // Archive opened in FM zip browser
+            }
             if (this.active) {
-                this.close();
+                this.close(true);
             }
 
-            // Mount the overlay immediately so the user sees feedback while we fetch.
-            this._mount(node, format);
-            this._renderStatus(l.zip_reading_archive);
+            // Kept for _restoreSession(), which reopens this same archive on a Forward
+            if (!headless) {
+                this.lastSession = {node, options: {...options}};
+            }
+
+            // Mount the overlay immediately so the user sees feedback while we fetch
+            this._mount(node, format, options || false);
+
+            // In deferred mode, show the archive as a single folder and load its contents only when opened
+            if (deferred) {
+                eventlog(501439); // Archive file link opened
+                this._render();
+                return true;
+            }
+            this._renderStatus(l.zip_reading_archive, true);
 
             // Promise chain (no try/catch): worker reads + renders (resolving to a
             // boolean), the catch surfaces a localized message.
@@ -199,7 +255,16 @@ lazy(mega, 'zipBrowser', () => {
                     // other (technical) failure shows a generic localized one -
                     // the raw detail is already in the console.warn above.
                     const msg = ex && ex.zipFriendly ? ex.message : l.zip_read_error;
-                    this._renderStatus(msg);
+
+                    if (this.active && this.active.headless) {
+                        // Nothing is mounted to show the message in, and no session is worth
+                        // keeping around for a read that failed.
+                        mega.ui.toast.show(msg);
+                        this.close();
+                    }
+                    else {
+                        this._renderStatus(msg);
+                    }
                     return false;
                 });
         }
@@ -223,37 +288,161 @@ lazy(mega, 'zipBrowser', () => {
 
         /**
          * Close the zip view and let the FM resume.
+         * @param {Boolean} silent Skip the host's onClose callback.
          */
-        close() {
+        close(silent) {
             if (!this.active) {
                 return;
             }
-            if (this.active.onPopState) {
-                window.removeEventListener('popstate', this.active.onPopState);
+            if (this.active.onResize) {
+                window.removeEventListener('resize', this.active.onResize);
+            }
+            if (this.active.onDocClick) {
+                document.removeEventListener('click', this.active.onDocClick);
             }
             if (this.active.pageChangeListener) {
-                mBroadcaster.removeListener(this.active.pageChangeListener);
+                for (const listener of this.active.pageChangeListener) {
+                    mBroadcaster.removeListener(listener);
+                }
             }
+            this._destroyGridScroll();
+
             if (this.active.container && this.active.container.parentNode) {
                 this.active.container.parentNode.removeChild(this.active.container);
             }
             if (this.active.host) {
                 this.active.host.classList.remove('zip-browser-open');
+
+                // Recalculate MegaList after restoring the previously hidden host views
+                if (M.megaRender && M.megaRender.megaList) {
+                    M.megaRender.megaList.resized();
+                }
             }
+            const {onClose, standalone} = this.active;
             this.active = null;
+
+            if (standalone) {
+                this._restoreHistoryPath();
+            }
+
+            if (onClose && !silent) {
+                onClose();
+            }
         }
 
         /**
          * Navigate to a sub-path inside the open archive.
          * @param {String} path Slash-separated path inside the zip ('' = root)
+         * @param {Boolean} [silent] Skip the history entry, for a path restored from one
+         * @returns {void}
          */
-        navigateTo(path) {
-            if (!this.active) {
+        navigateTo(path, silent) {
+            path = path || '';
+
+            // Clicking the crumb of the current folder changes nothing
+            if (!this.active || path === this.active.path) {
                 return;
             }
-            this.active.path = path || '';
-            pushHistoryState(page, {zipBrowser: {handle: this.active.node.h, path: this.active.path}});
+            this.active.path = path;
+
+            // A path restored from history is already where it belongs
+            if (!silent) {
+                this._pushState();
+            }
             this._render();
+        }
+
+        /**
+         * Watches archive history states, including Forward after closing an archive
+         * @returns {void}
+         */
+        _watchHistory() {
+            if (this.historyWatcher) {
+                return;
+            }
+            this.historyWatcher = (ev) => {
+                const st = ev.state && ev.state.zipBrowser;
+
+                if (!st) {
+                    if (this.active) {
+                        this.close();
+                    }
+                    return;
+                }
+                if (!this.active) {
+                    this._restoreSession(st);
+                    return;
+                }
+                if (st.handle !== this.active.node.h) {
+                    return;
+                }
+
+                // Reload the archive contents if they haven't been loaded yet
+                if (this.active.deferred && !this.active.tree) {
+                    this._openDeferred(true)
+                        .then((ok) => ok && st.path && this.navigateTo(st.path, true))
+                        .catch(dump);
+                    return;
+                }
+                this.navigateTo(st.path, true);
+            };
+
+            window.addEventListener('popstate', this.historyWatcher);
+        }
+
+        /**
+         * Reopen the archive at the path stored in the history without adding another entry
+         * @param {Object} st The state's zipBrowser entry
+         * @returns {void}
+         */
+        _restoreSession(st) {
+            const last = this.lastSession;
+
+            if (!last || last.node.h !== st.handle) {
+                return;
+            }
+
+            // Restore the existing history entry without adding another one
+            this.openArchive(last.node, {...last.options, restore: true, deferred: false})
+                .then((ok) => ok && st.path && this.navigateTo(st.path, true))
+                .catch(dump);
+        }
+
+        /**
+         * Adds the current archive path to browser history
+         * @returns {void}
+         */
+        _pushState() {
+            const {node, path, standalone, historyPath} = this.active;
+            const state = {zipBrowser: {handle: node.h, path}};
+
+            if (!standalone) {
+                pushHistoryState(historyPath, state);
+                return;
+            }
+
+            // Keep the file link's URL, and name the page loadSubPage() is already on: a
+            // Back then lands in its tpage === page early return instead of reloading
+            // _restoreHistoryPath() puts the real path back before we leave the page
+            tryCatch(() => {
+                history.pushState({...state, subpage: page}, '', location.href);
+            })();
+        }
+
+        /**
+         * Restores the file link path in the current history entry.
+         * Archive navigation uses 'download' to trigger loadSubPage()'s early return,
+         * but that path is not routable when navigating back from another page
+         * @returns {void}
+         */
+        _restoreHistoryPath() {
+            tryCatch(() => {
+                const {subpage} = Object(history.state);
+
+                if (subpage === page) {
+                    history.replaceState({subpage: getCleanSitePath()}, '', location.href);
+                }
+            })();
         }
 
         /**
@@ -302,7 +491,12 @@ lazy(mega, 'zipBrowser', () => {
             }
 
             if (!cdInfo.cdSize) {
-                throw new Error('Archive central directory is empty or unreadable.');
+                // An empty archive has no central directory. Any entries or offset without a
+                // directory size indicate a malformed archive
+                if (cdInfo.totalEntries || cdInfo.cdOffset) {
+                    throw new Error('Archive central directory is unreadable.');
+                }
+                return {entries: [], tree: this._buildTree([])};
             }
 
             const cdBytes = await this._fetchRange(ctx, cdInfo.cdOffset, cdInfo.cdSize);
@@ -749,9 +943,11 @@ lazy(mega, 'zipBrowser', () => {
             const hour   = (dosTime >> 11) & 0x1F;
             const minute = (dosTime >> 5) & 0x3F;
             const second = (dosTime & 0x1F) * 2;
-            // ZIP dates are local-time historically. We treat them as UTC for
-            // determinism; display will use the user's locale formatter.
-            return Math.floor(Date.UTC(year, month - 1, day, hour, minute, second) / 1000);
+
+            // ZIP stores wall-clock time with no zone, so build it in the viewer's zone:
+            // time2date() formats locally, and Date.UTC() here shifted every entry by the
+            // viewer's offset
+            return Math.floor(new Date(year, month - 1, day, hour, minute, second) / 1000);
         }
 
         _buildTree(entries) {
@@ -814,7 +1010,8 @@ lazy(mega, 'zipBrowser', () => {
          * @returns {Promise<Object>} the gfsfetch ticket data
          */
         _getTicket(node) {
-            return M.gfsfetch.getTicketData(node.h);
+            // File-link nodes are not in M.d, so use the public link instead of the node handle
+            return M.gfsfetch.getTicketData(this.active && this.active.ticket || node.h);
         }
 
         /**
@@ -888,36 +1085,28 @@ lazy(mega, 'zipBrowser', () => {
             const node = this.active.node;
             const ctx = {node, format: this.active.format};
 
-            // Show an "Initialising..." row in the Transfer Progress Widget NOW,
-            // before the (slow) download-URL request + extraction, so the user
-            // gets immediate feedback instead of several seconds of silence.
-            const tpw = this._tpwBegin(node, name, total);
+            // Report early, before the slow ticket request and extraction
+            const tracker = this._beginTransfer(node, name, total);
 
-            return this._pumpDownload(ctx, file, name, total, tpw, writable)
-                .then(() => {
-                    if (tpw.rowAdded) {
-                        mega.tpw.finishDownloadUpload(tpw.gid, tpw.entry, node.h);
-                        this._tfsHead({f: tpw.gid});
-                    }
-                })
+            return this._pumpDownload(ctx, file, name, total, tracker, writable)
+                .then(() => tracker.finish())
                 .catch((ex) => {
-                    if (d) {
-                        console.warn('[zipBrowser] download failed:', ex);
-                    }
                     if (writable) {
                         // pipeTo aborts the writable on source error; abort anyway
                         // for failures that happen before piping starts.
                         writable.abort().catch(nop);
                     }
-                    this.errorOnOverquota(ex);
 
-                    if (tpw.rowAdded && mega.tpw) {
-                        mega.tpw.errorDownloadUpload(tpw.gid, l.zip_download_error);
-                        this._tfsHead({e: tpw.gid});
+                    // Cancelled by the user, not an error to report
+                    if (ex && ex.message === CANCELLED) {
+                        return;
                     }
-                    else {
-                        mega.ui.toast.show(l.zip_download_error);
+
+                    if (d) {
+                        console.warn('[zipBrowser] download failed:', ex);
                     }
+                    this.errorOnOverquota(ex);
+                    tracker.error(l.zip_download_error);
                 });
         }
 
@@ -941,13 +1130,20 @@ lazy(mega, 'zipBrowser', () => {
          * Fetch a fresh download ticket, build the entry stream + progress, and pump
          * it to the sink (disk writable or buffered M.saveAs). Throws on failure
          * (the caller's .catch() handles it) - no try/catch here.
+         * @param {Object} ctx Active context
+         * @param {Object} file Archive entry to extract
+         * @param {String} name Filename to save as
+         * @param {Number} total Entry size in bytes
+         * @param {Object} tracker Transfer handle
+         * @param {Object|Boolean} writable Disk sink, or false to buffer in memory
+         * @returns {Promise<void>} Resolves once every byte has reached the sink
          */
-        async _pumpDownload(ctx, file, name, total, tpw, writable) {
+        async _pumpDownload(ctx, file, name, total, tracker, writable) {
             // Re-request a fresh ticket (the one obtained at open() may have aged).
             ctx.dlData = await this._getTicket(ctx.node);
 
             let stream = await this._entryReadable(ctx, file);
-            stream = this._progressStream(stream, total, tpw.gid, tpw.startTime);
+            stream = this._progressStream(stream, total, tracker);
 
             if (writable) {
                 await stream.pipeTo(writable);
@@ -955,6 +1151,59 @@ lazy(mega, 'zipBrowser', () => {
             else {
                 await this._saveStreamBuffered(stream, name);
             }
+        }
+
+        /**
+         * Starts reporting a transfer and returns the handle to drive it with.
+         * Reports to the Transfer Progress Widget in the FM, and to the download
+         * page's own widget on a file link, where the TPW has no DOM
+         *
+         * @param {Object} node Archive node
+         * @param {String} name Entry filename
+         * @param {Number} size Entry size in bytes
+         * @returns {Object} Handle with update, finish, error and cancelled
+         */
+        _beginTransfer(node, name, size) {
+            const tracker = {cancelled: false};
+
+            if (this.active && this.active.standalone && mega.ui.dlPage) {
+                const wg = mega.ui.dlPage.trackEntryDownload({
+                    name,
+                    onCancel: () => {
+                        // _progressStream() fails the stream on the next chunk
+                        tracker.cancelled = true;
+                    }
+                });
+
+                return Object.assign(tracker, wg);
+            }
+
+            const tpw = this._tpwBegin(node, name, size);
+
+            return Object.assign(tracker, {
+                update: (perc, loaded, total) => {
+                    if (mega.tpw) {
+                        mega.tpw.updateDownloadUpload(
+                            mega.tpw.DOWNLOAD, tpw.gid, perc, loaded, total, 0, 0, tpw.startTime
+                        );
+                    }
+                },
+                finish: () => {
+                    if (tpw.rowAdded) {
+                        mega.tpw.finishDownloadUpload(tpw.gid, tpw.entry, node.h);
+                        this._tfsHead({f: tpw.gid});
+                    }
+                },
+                error: (msg) => {
+                    if (tpw.rowAdded && mega.tpw) {
+                        mega.tpw.errorDownloadUpload(tpw.gid, msg);
+                        this._tfsHead({e: tpw.gid});
+                    }
+                    else {
+                        mega.ui.toast.show(msg);
+                    }
+                }
+            });
         }
 
         /**
@@ -1009,27 +1258,35 @@ lazy(mega, 'zipBrowser', () => {
         }
 
         /**
-         * Wrap a stream so each chunk's bytes advance the Transfer Progress
-         * Widget row (throttled), with a final 100% update on flush.
+         * Wraps a stream so each chunk advances the transfer's progress, throttled,
+         * with a final 100% update on flush. Cancelling happens here too,
+         * a pipe cannot be stopped mid-chunk
+         *
+         * @param {ReadableStream} stream Entry plaintext stream
+         * @param {Number} total Entry size in bytes
+         * @param {Object} tracker Transfer handle
+         * @returns {ReadableStream} The same bytes, reported as they pass
          */
-        _progressStream(stream, total, gid, startTime) {
+        _progressStream(stream, total, tracker) {
             let counted = 0;
             let lastTick = 0;
             const push = (final) => {
-                if (!mega.tpw) {
-                    return;
-                }
                 const now = Date.now();
                 if (!final && now - lastTick < 150) {
                     return;
                 }
                 lastTick = now;
                 const perc = total ? Math.min(100, Math.round(counted / total * 100)) : 100;
-                mega.tpw.updateDownloadUpload(mega.tpw.DOWNLOAD, gid, perc, counted, total, 0, 0, startTime);
+                tracker.update(perc, counted, total);
             };
             // eslint-disable-next-line compat/compat -- Streams API; web-streams-polyfill is bundled.
             return stream.pipeThrough(new TransformStream({
                 transform: (chunk, controller) => {
+                    if (tracker.cancelled) {
+                        // Fails the pipe, which aborts the sink
+                        controller.error(new Error(CANCELLED));
+                        return;
+                    }
                     counted += chunk.byteLength;
                     push(false);
                     controller.enqueue(chunk);
@@ -1166,6 +1423,158 @@ lazy(mega, 'zipBrowser', () => {
         }
 
         /**
+         * Saves an archive entry to the user's cloud.
+         * Copies it directly in the FM. On a file link, stores the request and resumes
+         * in the FM after sign-in, if needed
+         *
+         * @param {Object} file Archive entry to save
+         * @returns {Promise<void>} Resolves when the copy or hand-over is complete
+         */
+        async _saveEntryToMega(file) {
+            if (!this.active) {
+                return;
+            }
+            if (!this.active.standalone) {
+                // _copyEntry() runs the same checks itself; don't toast them twice
+                return this._copyEntry(file);
+            }
+            if (!this._canCopyEntry(file)) {
+                return;
+            }
+
+            const {node, path, ticket} = this.active;
+
+            if (!ticket || typeof requireAccountToSave !== 'function') {
+                // The FM needs the public link to reopen the archive
+                if (d) {
+                    console.warn('[zipBrowser] save to MEGA needs a public link to resume with.');
+                }
+                mega.ui.toast.show(l.zip_copy_error);
+                return;
+            }
+
+            tryCatch(() => {
+                sessionStorage[PENDING_SAVE_KEY] = JSON.stringify({
+                    link: ticket,
+                    name: node.name,
+                    size: node.s,
+                    path: path || '',
+                    entry: file.name
+                });
+            })();
+
+            // Same prompt start_import() shows for a whole file link
+            return requireAccountToSave()
+                .then(() => loadSubPage('fm'))
+                .catch(() => {
+                    // Backed out - don't leave the hand-over behind to fire on some
+                    // unrelated later visit to the FM
+                    delete sessionStorage[PENDING_SAVE_KEY];
+                });
+        }
+
+        /**
+         * Starts saving an archive entry to MEGA and handles errors
+         * @param {Object} file A file entry from the archive tree.
+         * @returns {void}
+         */
+        _triggerSave(file) {
+            this._saveEntryToMega(file).catch((ex) => {
+                if (d) {
+                    console.warn('[zipBrowser] save to MEGA failed:', ex);
+                }
+                mega.ui.toast.show(l.zip_copy_error);
+            });
+            eventlog(501441); // Save to MEGA from a file link
+        }
+
+        /**
+         * Resumes a pending save-to-MEGA from a file link by reopening the archive
+         * and copying the requested entry. Does nothing if no request is pending.
+         * @returns {Promise<void>} Resolves when the copy is complete or skipped
+         */
+        async resumePendingSave() {
+            const raw = sessionStorage[PENDING_SAVE_KEY];
+            if (!raw) {
+                return;
+            }
+            delete sessionStorage[PENDING_SAVE_KEY];
+
+            const pending = tryCatch(() => JSON.parse(raw))();
+            if (!pending || !pending.link || !pending.entry) {
+                return;
+            }
+
+            // Hold back the onboarding and the storage dialog until the save is queued -
+            // either would take the slot our picker needs, and closing it cancels the save
+            self.zipImportPending = true;
+            const done = (res) => {
+                self.zipImportPending = false;
+                return res;
+            };
+
+            const [handle] = String(pending.link).split('!');
+            const node = new MegaNode({
+                h: handle,
+                t: 0,
+                name: pending.name,
+                s: pending.size,
+                link: pending.link
+            });
+
+            // Only the import dialog should appear; the user didn't ask to browse the archive
+            if (!await this.openArchive(node, {ticket: pending.link, headless: true})) {
+                return done();
+            }
+
+            const treeNode = this._treeAt(pending.path);
+            const file = treeNode && treeNode.files.find((f) => f.name === pending.entry);
+
+            if (!file) {
+                if (d) {
+                    console.warn('[zipBrowser] resumed entry is gone from the archive', pending);
+                }
+                mega.ui.toast.show(l.zip_copy_error);
+                this.close();
+                return done();
+            }
+
+            // _copyEntry() captures the required data before awaiting the dialog, so the session can close
+            return this._copyEntry(file).finally(() => {
+                done();
+
+                if (this.active && this.active.headless) {
+                    this.close();
+                }
+            });
+        }
+
+        /**
+         * Checks whether an archive entry can be copied, showing an error toast if not.
+         * Used by both the file-link and FM flows.
+         * @param {Object} file Archive entry to check
+         * @returns {Boolean} Whether the entry can be copied
+         */
+        _canCopyEntry(file) {
+            if (!this.active || !file || file.isDir) {
+                return false;
+            }
+            if (file.isEncrypted || file.isStrongEncrypted) {
+                mega.ui.toast.show(l.zip_copy_encrypted_unsupported);
+                return false;
+            }
+            if (!this._isExtractable(file)) {
+                mega.ui.toast.show(l.zip_copy_unsupported_method);
+                return false;
+            }
+            if (file.size > DOWNLOAD_BUFFER_CAP) {
+                mega.ui.toast.show(l.zip_copy_too_large);
+                return false;
+            }
+            return true;
+        }
+
+        /**
          * Copy (extract + upload) one file entry into a cloud folder the user
          * picks. Buffers the inflated bytes (the uploader needs a full File), so
          * a size cap applies. The upload surfaces in the Transfer Progress Widget
@@ -1174,19 +1583,7 @@ lazy(mega, 'zipBrowser', () => {
          * @returns {Promise<void>}
          */
         async _copyEntry(file) {
-            if (!this.active || !file || file.isDir) {
-                return;
-            }
-            if (file.isEncrypted || file.isStrongEncrypted) {
-                mega.ui.toast.show(l.zip_copy_encrypted_unsupported);
-                return;
-            }
-            if (!this._isExtractable(file)) {
-                mega.ui.toast.show(l.zip_copy_unsupported_method);
-                return;
-            }
-            if (file.size > DOWNLOAD_BUFFER_CAP) {
-                mega.ui.toast.show(l.zip_copy_too_large);
+            if (!this._canCopyEntry(file)) {
                 return;
             }
 
@@ -1196,57 +1593,166 @@ lazy(mega, 'zipBrowser', () => {
             const name = this._safeName(file.name);
             const ctx = {node: this.active.node, format: this.active.format};
 
+            // Read through a public link, so the entry comes from outside
+            const isImport = !!this.active.ticket;
+
             // Let the user choose a destination folder in their cloud drive.
-            const target = await selectFolderDialog();
+            const target = await this._pickCloudTarget({h: ctx.node.h, name}, isImport);
             if (!target) {
-                return;   // dialog cancelled
+                return;   // dialog closed
+            }
+
+            // Check quota before uploading so imports and uploads report the same error
+            const quota = await M.getStorageQuota().catch(nop);
+
+            if (quota && quota.used + file.size > quota.max) {
+                M.ulerror(null, EOVERQUOTA);
+                return;
             }
 
             // Instant "Initialising..." row for the extraction phase. The upload
             // row (from M.addUpload) only appears once we have the full File, so
             // without this the user would see nothing while a large entry is
             // fetched + decompressed into memory.
-            const tpw = this._tpwBegin(ctx.node, name, file.size);
+            const tracker = this._beginTransfer(ctx.node, name, file.size);
 
-            return this._pumpCopy(ctx, file, name, target, tpw)
+            return this._pumpCopy(ctx, file, name, target, tracker, isImport)
                 .catch((ex) => {
+                    if (ex && ex.message === CANCELLED) {
+                        return;
+                    }
                     if (d) {
                         console.warn('[zipBrowser] copy failed:', ex);
                     }
                     this.errorOnOverquota(ex);
+                    tracker.error(l.zip_copy_error);
+                });
+        }
 
-                    if (tpw.rowAdded && mega.tpw) {
-                        mega.tpw.errorDownloadUpload(tpw.gid, l.zip_copy_error);
-                        this._tfsHead({e: tpw.gid});
-                    }
-                    else {
-                        mega.ui.toast.show(l.zip_copy_error);
+        /**
+         * Opens the FM's folder picker, titled as a save or as a copy
+         * @param {Object} node Stand-in node used for the dialog title
+         * @param {Boolean} isImport Whether this is a save resumed from a file link
+         * @returns {Promise<String|Boolean>} Target folder handle, or false if closed
+         */
+        _pickCloudTarget(node, isImport) {
+            return new Promise((resolve) => {
+
+                // Set these when the dialog actually opens
+                openCopyDialog(() => {
+                    $.saveToDialogNode = node;
+                    $.saveToDialogCb = (srcNode, target) => resolve(target);
+                    $.saveToDialogPromise = () => resolve(false);
+
+                    // mcImport for "Save" title
+                    // saveToDialog keeps that button if $.selected === []
+                    if (isImport) {
+                        $.mcImport = true;
+                        $.saveToDialog = true;
                     }
                 });
+            });
         }
 
         /**
          * Extract an entry fully into memory, close out the prep row, then hand
          * the bytes to the upload pipeline. Throws on failure (caller's .catch()
          * handles it) - no try/catch here.
+         * @param {Object} ctx Active context
+         * @param {Object} file Archive entry to extract
+         * @param {String} name Filename to upload as
+         * @param {String} target Target folder handle
+         * @param {Object} tracker Transfer handle
+         * @param {Boolean} isImport Whether the entry comes from a public link
+         * @returns {Promise<void>} Resolves once the upload has been queued
          */
-        async _pumpCopy(ctx, file, name, target, tpw) {
+        async _pumpCopy(ctx, file, name, target, tracker, isImport) {
             ctx.dlData = await this._getTicket(ctx.node);
             let stream = await this._entryReadable(ctx, file);
-            stream = this._progressStream(stream, file.size, tpw.gid, tpw.startTime);
+            stream = this._progressStream(stream, file.size, tracker);
 
             const bytes = await this._collectStream(stream);
 
             // Extraction done - close out the prep row; the upload pipeline
             // (M.addUpload) then shows its own row for the upload phase and
             // encrypts client-side.
-            if (tpw.rowAdded) {
-                mega.tpw.finishDownloadUpload(tpw.gid, tpw.entry, ctx.node.h);
-                this._tfsHead({f: tpw.gid});
-            }
+            tracker.finish();
 
             const f = new File([bytes], name, {type: 'application/octet-stream'});
+
+            this._toastWhenUploaded(f, target, isImport);
             M.addUpload([f], false, null, target);
+        }
+
+        /**
+         * Shows a toast once the file is successfully uploaded
+         * @param {File} file File passed to M.addUpload()
+         * @param {String} target Target folder handle
+         * @param {Boolean} isImport Whether the entry comes from a public link
+         * @returns {void}
+         */
+        _toastWhenUploaded(file, target, isImport) {
+            const events = [];
+            const stop = () => {
+                for (let i = events.length; i--;) {
+                    mBroadcaster.removeListener(events[i]);
+                }
+            };
+
+            // addUpload() assigns the queue id asyncly, so check it when the event arrives
+            const isOurs = (id) => file.id !== undefined && id === file.id;
+
+            events.push(mBroadcaster.addListener('upload:completion', (id, handle) => {
+                if (!isOurs(id)) {
+                    return;
+                }
+                stop();
+
+                if (!handle || handle === -0xBADF) {
+                    return;
+                }
+                const folder = escapeHTML(M.getNameByHandle(target));
+
+                // Same strings showItemOperationToast() picks for an import and a copy
+                const str = isImport ? l.toast_import_file : l.toast_copy_files;
+                const text = escapeHTML(mega.icu.format(str, 1))
+                    .replace(/%s/g, `<span class="long-title-truncate">${folder}</span>`);
+
+                mega.ui.toast.show(parseHTML(text), 6, l[16797], {
+                    actionButtonCallback: () => this._showInLocation(handle)
+                });
+            }));
+
+            // Clean up listeners if the upload fails or is aborted
+            for (const ev of ['upload:error', 'upload:abort']) {
+                events.push(mBroadcaster.addListener(ev, (id) => {
+                    if (isOurs(id)) {
+                        stop();
+                    }
+                }));
+            }
+        }
+
+        /**
+         * Opens the node's parent folder and selects it
+         * @param {String} handle Node handle
+         * @returns {void}
+         */
+        _showInLocation(handle) {
+            const node = M.getNodeByHandle(handle);
+
+            if (!node || !node.p) {
+                return;
+            }
+            $.autoSelectNode = node.h;
+
+            M.openFolder(node.p).always((res) => {
+                if (res === EEXIST && selectionManager) {
+                    selectionManager.clear_selection();
+                    selectionManager.add_to_selection($.autoSelectNode, true);
+                    delete $.autoSelectNode;
+                }
+            });
         }
 
         /**
@@ -1261,15 +1767,65 @@ lazy(mega, 'zipBrowser', () => {
         // DOM mount / unmount / render
         // ---------------------------------------------------------------------
 
-        _mount(node, format) {
-            // The Recents view lives in its own section (.fm-recents.container), a sibling of
-            // the regular FM block; mount into whichever is the active view's container.
-            const hostSelector = M.currentdirid === 'recents'
-                ? '.fm-recents.container'
-                : '.fm-right-files-block';
-            const host = document.querySelector(hostSelector);
+        /**
+         * Starts an archive session without mounting any UI
+         * Used to resume a pending save-to-MEGA
+         * @param {Object} node Archive node
+         * @param {String} format Archive format
+         * @param {Object} options openArchive() options
+         * @returns {void}
+         */
+        _mountHeadless(node, format, options) {
+            this.active = {
+                node,
+                format,
+                host: null,
+                dlData: null,
+                entries: null,
+                tree: null,
+                path: '',
+                container: null,
+                grid: null,
+                crumbs: null,
+                sort: {by: 'name', dir: 1},
+                onResize: false,
+                onDocClick: false,
+                pageChangeListener: false,
+                ticket: options.ticket || false,
+                onClose: options.onClose || false,
+                standalone: false,
+                breadcrumbHost: null,
+                headless: true,
+                historyPath: false
+            };
+        }
+
+        _mount(node, format, options) {
+            if (options && options.headless) {
+                return this._mountHeadless(node, format, options);
+            }
+
+            const {
+                host: givenHost = null,
+                ticket = false,
+                onClose = false,
+                standalone = false,
+                breadcrumbHost = null,
+                deferred = false,
+                restore = false,
+                historyPath = getCleanSitePath()
+            } = options || {};
+            let host = givenHost;
+
             if (!host) {
-                throw new Error(`FM container (${hostSelector}) not found.`);
+                // Recents has its own container; mount into the currently active FM view
+                const hostSelector = M.currentdirid === 'recents'
+                    ? '.fm-recents.container'
+                    : '.fm-right-files-block';
+                host = document.querySelector(hostSelector);
+                if (!host) {
+                    throw new Error(`FM container (${hostSelector}) not found.`);
+                }
             }
             // Marker class - css/zipbrowser.css hides the host's own views/headers
             // underneath while this is set. Reversible on close.
@@ -1281,35 +1837,41 @@ lazy(mega, 'zipBrowser', () => {
             overlay.addEventListener('contextmenu', (e) => e.preventDefault());
             host.appendChild(overlay);
 
-            // Push a sentinel history state so a browser Back lands here and
-            // closes the view (via popstate) while keeping the FM at the .zip's
-            // folder. navigateTo() pushes further states so Back also steps
-            // through in-archive sub-folders.
-            pushHistoryState(page, {zipBrowser: {handle: node.h, path: ''}});
+            // Refit the breadcrumbs when the available space changes
+            const onResize = () => delay('zipBrowser:crumbs', () => this._fitCrumbs(), 50);
+            window.addEventListener('resize', onResize);
+
+            // Clicking away from a row drops its highlight, with or without a menu open
+            const onDocClick = (ev) => {
+                if (!ev.target.closest('.zip-explorer-row')) {
+                    this._selectRow(false);
+                }
+            };
+            document.addEventListener('click', onDocClick);
 
             // Browser Back/Forward: re-render the popped in-archive path, or
             // close once we step out of our own entries.
-            const onPopState = (ev) => {
-                const st = ev.state && ev.state.zipBrowser;
-                if (st && this.active && st.handle === this.active.node.h) {
-                    this.active.path = st.path || '';
-                    this._render();
+            this._watchHistory();
+
+            // FM navigation does not fire popstate, so listen for its events to close the overlay
+            // when navigating to another folder or page.
+            const close = () => {
+                if (!this.active) {
+                    return;
                 }
-                else if (this.active) {
-                    this.close();
+                this.close();
+
+                // Refresh the search box when the URL matches
+                if (mega.ui.searchbar) {
+                    mega.ui.searchbar.refresh();
                 }
             };
-            window.addEventListener('popstate', onPopState);
-
-            // Any FM navigation (tree click, breadcrumb, search, ...) goes through
-            // loadSubPage/history.pushState - which does NOT fire popstate - but
-            // it does broadcast 'pagechange'. Close the overlay on that so we
-            // never linger over a different folder.
-            const pageChangeListener = mBroadcaster.addListener('pagechange', () => {
-                if (this.active) {
-                    this.close();
-                }
-            });
+            const pageChangeListener = standalone
+                ? [mBroadcaster.addListener('beforepagechange', () => this._restoreHistoryPath())]
+                : [
+                    mBroadcaster.addListener('pagechange', close),
+                    mBroadcaster.addListener('mega:openfolder', close)
+                ];
 
             this.active = {
                 node,
@@ -1320,21 +1882,61 @@ lazy(mega, 'zipBrowser', () => {
                 tree: null,
                 path: '',
                 container: overlay,
-                onPopState,
-                pageChangeListener
+                grid: null,
+                crumbs: null,
+                sort: {by: 'name', dir: 1},
+                onResize,
+                onDocClick,
+                pageChangeListener,
+                ticket,
+                onClose,
+                standalone,
+                deferred,
+                breadcrumbHost,
+                historyPath
             };
+
+            // Push an entry so Back closes the view. navigateTo() handles in-archive navigation.
+            // Skip this on restore or deferred open to preserve the existing Forward history.
+            if (!restore && !deferred) {
+                this._pushState();
+            }
         }
 
-        _renderStatus(message) {
-            if (!this.active) {
+        /**
+        * Destroys the listing's Perfect Scrollbar before its element is removed
+         * @returns {void}
+         */
+        _destroyGridScroll() {
+            if (this.active && this.active.grid) {
+                tryCatch(() => Ps.destroy(this.active.grid))();
+                this.active.grid = null;
+            }
+        }
+
+        _renderStatus(message, loading) {
+            if (!this.active || this.active.headless) {
                 return;
             }
             const container = this.active.container;
+            const bar = this._renderBreadcrumb(true);
+
+            this._destroyGridScroll();
             container.textContent = '';
-            container.appendChild(this._renderBreadcrumb(true));
+
+            if (bar) {
+                container.appendChild(bar);
+            }
             const status = document.createElement('div');
             status.className = 'zip-explorer-status';
-            status.textContent = message;
+
+            if (loading) {
+                status.appendChild(this._spriteIcon('icon-loader-grad-small-regular-outline', 'loader'));
+            }
+            const text = document.createElement('span');
+            text.textContent = message;
+            status.appendChild(text);
+
             container.appendChild(status);
         }
 
@@ -1342,110 +1944,138 @@ lazy(mega, 'zipBrowser', () => {
             if (!this.active) {
                 return false;
             }
+            if (this.active.headless) {
+                // Nothing is mounted; the entries are read and that's all the caller wanted.
+                return true;
+            }
             const container = this.active.container;
+            const bar = this._renderBreadcrumb(false);
+
+            this._destroyGridScroll();
             container.textContent = '';
-            container.appendChild(this._renderBreadcrumb(false));
+
+            if (bar) {
+                container.appendChild(bar);
+
+                // Now in the document, so the trail can be measured.
+                this._fitCrumbs();
+            }
 
             const grid = document.createElement('div');
             grid.className = 'zip-explorer-grid';
 
-            const treeNode = this._treeAt(this.active.path);
-            if (treeNode) {
-                grid.appendChild(this._renderHeaderRow());
-                const folderNames = Object.keys(treeNode.dirs).sort((a, b) => a.localeCompare(b));
-                for (let i = 0; i < folderNames.length; i++) {
-                    grid.appendChild(this._renderFolderRow(folderNames[i]));
-                }
-                const files = [...treeNode.files].sort((a, b) => a.name.localeCompare(b.name));
-                for (let i = 0; i < files.length; i++) {
-                    grid.appendChild(this._renderFileRow(files[i]));
-                }
-                if (folderNames.length === 0 && files.length === 0) {
-                    const empty = document.createElement('div');
-                    empty.className = 'zip-explorer-empty';
-                    empty.textContent = l.zip_folder_empty;
-                    grid.appendChild(empty);
-                }
+            // Not read yet: the archive stands in for itself as a single folder
+            const unopened = this.active.deferred && !this.active.tree;
+
+            container.classList.toggle('unopened', unopened);
+
+            if (unopened) {
+                container.appendChild(this._renderHeaderRow());
+                grid.appendChild(this._renderArchiveRow());
             }
             else {
-                const empty = document.createElement('div');
-                empty.className = 'zip-explorer-empty';
-                empty.textContent = l.zip_folder_not_found;
-                grid.appendChild(empty);
+                this._renderEntries(grid, container);
             }
 
             container.appendChild(grid);
+
+            // Init after attaching the listing so its dimensions can be measured
+            this.active.grid = grid;
+            initPerfectScrollbar($(grid));
+
             return !!this.active;
         }
 
-        _renderBreadcrumb(loading) {
-            const bar = document.createElement('div');
-            bar.className = 'zip-explorer-breadcrumb';
+        /**
+         * Fills the listing with the current folder's entries
+         * @param {HTMLElement} grid Element holding the rows
+         * @param {HTMLElement} container Element holding the column header
+         * @returns {void}
+         */
+        _renderEntries(grid, container) {
+            const treeNode = this._treeAt(this.active.path);
 
-            const badge = document.createElement('span');
-            badge.className = 'zip-explorer-badge';
-            badge.title = l.zip_browser_badge_tooltip;
-            badge.appendChild(this._spriteIcon('icon-download-zip'));
-            bar.appendChild(badge);
+            if (treeNode) {
+                const {folderNames, files} = this._sortEntries(
+                    Object.keys(treeNode.dirs), treeNode.files
+                );
+
+                if (folderNames.length || files.length) {
+                    // Keep the column header fixed while the entries scroll
+                    container.appendChild(this._renderHeaderRow());
+
+                    for (let i = 0; i < folderNames.length; i++) {
+                        grid.appendChild(this._renderFolderRow(folderNames[i]));
+                    }
+                    for (let i = 0; i < files.length; i++) {
+                        grid.appendChild(this._renderFileRow(files[i]));
+                    }
+                }
+                else {
+                    grid.appendChild(this._renderEmpty(l.zip_folder_empty));
+                }
+            }
+            else {
+                grid.appendChild(this._renderEmpty(l.zip_folder_not_found));
+            }
+        }
+
+        /**
+         * Renders empty folder screen
+         * @param {String} message Placeholder text
+         * @returns {HTMLElement} Placeholder element
+         */
+        _renderEmpty(message) {
+            const empty = document.createElement('div');
+            empty.className = 'zip-explorer-empty';
+
+            // Theme sprite, not the mono one _spriteIcon() builds.
+            const icon = document.createElement('i');
+            icon.className = 'section-icon';
+            empty.appendChild(icon);
+
+            const text = document.createElement('span');
+            text.textContent = message;
+            empty.appendChild(text);
+
+            return empty;
+        }
+
+        _renderBreadcrumb(loading) {
+            // Use the host's breadcrumb element when provided; otherwise create our own
+            const host = this.active.breadcrumbHost;
+            const bar = host || document.createElement('div');
+
+            if (host) {
+                bar.textContent = '';
+
+                // The host already shows the archive name at the root
+                if (!this.active.path) {
+                    return null;
+                }
+            }
+            else {
+                bar.className = 'zip-explorer-breadcrumb';
+
+                const badge = document.createElement('span');
+                badge.className = 'zip-explorer-badge simpletip';
+                badge.dataset.simpletip = l.zip_browser_badge_tooltip;
+                badge.appendChild(this._spriteIcon('icon-download-zip'));
+                bar.appendChild(badge);
+            }
 
             const crumbs = document.createElement('span');
             crumbs.className = 'zip-explorer-crumbs';
 
-            // Parent-folder crumb - clicking it closes the viewer and returns to
-            // the FM folder that contains the .zip.
-            const parentHandle = this.active.node.p;
-            const parentName = M.getNameByHandle(parentHandle);
-            if (parentName) {
-                const parentCrumb = document.createElement('a');
-                parentCrumb.href = '#';
-                parentCrumb.className = 'zip-explorer-crumb';
-                parentCrumb.textContent = parentName;
-                parentCrumb.addEventListener('click', (e) => {
-                    e.preventDefault();
-                    this._closeToParent();
-                });
-                crumbs.appendChild(parentCrumb);
-
-                const psep = document.createElement('span');
-                psep.className = 'zip-explorer-sep';
-                psep.textContent = CRUMB_SEP;
-                crumbs.appendChild(psep);
-            }
-
-            const rootCrumb = document.createElement('a');
-            rootCrumb.href = '#';
-            rootCrumb.className = 'zip-explorer-crumb';
-            rootCrumb.textContent = this.active.node.name || 'archive.zip';
-            rootCrumb.addEventListener('click', (e) => {
-                e.preventDefault();
-                this.navigateTo('');
-            });
-            crumbs.appendChild(rootCrumb);
-
-            if (!loading) {
-                const parts = (this.active.path || '').split('/').filter(Boolean);
-                let accum = '';
-                for (let i = 0; i < parts.length; i++) {
-                    const sep = document.createElement('span');
-                    sep.className = 'zip-explorer-sep';
-                    sep.textContent = CRUMB_SEP;
-                    crumbs.appendChild(sep);
-
-                    accum = accum ? `${accum}/${parts[i]}` : parts[i];
-                    const c = document.createElement('a');
-                    c.href = '#';
-                    c.className = 'zip-explorer-crumb';
-                    c.textContent = parts[i];
-                    const target = accum;
-                    c.addEventListener('click', (e) => {
-                        e.preventDefault();
-                        this.navigateTo(target);
-                    });
-                    crumbs.appendChild(c);
-                }
-            }
+            this._renderCrumbs(crumbs, loading);
 
             bar.appendChild(crumbs);
+
+            if (host) {
+                // The host already contains the breadcrumb, so just update its layout
+                this._fitCrumbs();
+                return null;
+            }
 
             const spacer = document.createElement('span');
             spacer.className = 'zip-explorer-spacer';
@@ -1465,14 +2095,300 @@ lazy(mega, 'zipBrowser', () => {
             return bar;
         }
 
+        /**
+         * Builds the breadcrumb path from the archive root to the current folder.
+         * @param {Boolean} loading Whether the archive is still loading
+         * @returns {Array} Breadcrumb items ({name, path})
+         */
+        _pathCrumbs(loading) {
+            const list = [];
+
+            // Leading crumb back to the FM folder holding the archive. A host-owned
+            // breadcrumb has no FM underneath to return to
+            const parentName = this.active.breadcrumbHost
+                ? ''
+                : M.getNameByHandle(this.active.node.p);
+
+            if (parentName) {
+                list.push({name: parentName, exit: true});
+            }
+            list.push({name: this.active.node.name || 'archive.zip', path: ''});
+            const parts = loading ? [] : (this.active.path || '').split('/').filter(Boolean);
+            let accum = '';
+
+            for (let i = 0; i < parts.length; i++) {
+                accum = accum ? `${accum}/${parts[i]}` : parts[i];
+                list.push({name: parts[i], path: accum});
+            }
+            return list;
+        }
+
+        /**
+         * Renders the breadcrumb trail
+         * @param {HTMLElement} crumbs Breadcrumb container
+         * @param {Boolean} loading Whether the archive is still loading
+         * @returns {void}
+         */
+        _renderCrumbs(crumbs, loading) {
+            // Kept for _fitCrumbs(), which can only measure once this is in the document.
+            this.active.crumbs = {node: crumbs, list: this._pathCrumbs(loading)};
+            this._paintCrumbs(crumbs, this.active.crumbs.list, []);
+        }
+
+        /**
+         * Renders visible breadcrumbs and the overflow menu.
+         * @param {HTMLElement} crumbs Breadcrumb container
+         * @param {Array} visible Breadcrumbs to display
+         * @param {Array} folded Breadcrumbs hidden behind the ellipsis
+         * @returns {void}
+         */
+        _paintCrumbs(crumbs, visible, folded) {
+            crumbs.textContent = '';
+
+            for (let i = 0; i < visible.length; i++) {
+                if (i) {
+                    crumbs.appendChild(this._crumbSeparator());
+                }
+                crumbs.appendChild(this._crumbLink(visible[i]));
+
+                if (i === 0 && folded.length) {
+                    crumbs.appendChild(this._crumbSeparator());
+                    crumbs.appendChild(this._crumbOverflow(folded));
+                }
+            }
+        }
+
+        /**
+         * Hides middle breadcrumbs until the trail fits its container.
+         * @returns {void}
+         */
+        _fitCrumbs() {
+            const crumbs = this.active && this.active.crumbs;
+
+            if (!crumbs || !crumbs.node.isConnected) {
+                return;
+            }
+            const {node, list} = crumbs;
+            const visible = [...list];
+            const folded = [];
+
+            node.classList.remove('truncated');
+            this._paintCrumbs(node, visible, folded);
+
+            while (visible.length > 2 && node.scrollWidth > node.clientWidth) {
+                folded.push(visible.splice(1, 1)[0]);
+                this._paintCrumbs(node, visible, folded);
+            }
+
+            node.classList.toggle('truncated', node.scrollWidth > node.clientWidth);
+        }
+
+        /**
+         * Creates a breadcrumb link
+         * @param {Object} item Breadcrumb, exiting the archive when it carries `exit`
+         * @returns {HTMLElement}
+         */
+        _crumbLink(item) {
+            const crumb = document.createElement('a');
+            crumb.href = '#';
+            crumb.className = 'zip-explorer-crumb';
+            crumb.textContent = item.name;
+            crumb.addEventListener('click', (e) => {
+                e.preventDefault();
+
+                if (item.exit) {
+                    this._closeToParent();
+                }
+                else {
+                    this.navigateTo(item.path);
+                }
+            });
+            return crumb;
+        }
+
+        /**
+         * Creates a breadcrumb separator.
+         * @returns {HTMLElement}
+         */
+        _crumbSeparator() {
+            return this._spriteIcon('icon-chevron-right-thin-solid', 'zip-explorer-sep');
+        }
+
+        /**
+         * Creates an ellipsis for hidden breadcrumbs
+         * @param {Array} folded Hidden breadcrumbs
+         * @returns {HTMLElement}
+         */
+        _crumbOverflow(folded) {
+            const crumb = document.createElement('a');
+            crumb.href = '#';
+            crumb.className = 'zip-explorer-crumb zip-explorer-crumb-folded';
+            crumb.textContent = CRUMB_ELLIPSIS;
+            crumb.title = folded.map((c) => c.name).join(CRUMB_SEP);
+            crumb.addEventListener('click', (e) => {
+                e.preventDefault();
+
+                // Prevent the menu's doc-lvl dismissal handler from closing it immediately
+                e.stopPropagation();
+                this._showCrumbMenu(e, crumb, folded);
+            });
+            return crumb;
+        }
+
+        /**
+         * Shows a menu with hidden breadcrumbs
+         * @param {Object} e Click event
+         * @param {HTMLElement} target Ellipsis element
+         * @param {Array} folded Hidden breadcrumbs
+         * @returns {void}
+         */
+        _showCrumbMenu(e, target, folded) {
+            const items = folded.map(({name, path}) => ({
+                text: name,
+                icon: 'sprite-fm-mono icon-folder-thin-outline',
+                onClick: () => this.navigateTo(path)
+            }));
+
+            this._showMenu(e, target, items, 'bottomRight');
+        }
+
         _renderHeaderRow() {
             const row = document.createElement('div');
             row.className = 'zip-explorer-row zip-explorer-header';
-            row.appendChild(this._cell('col-name', l[86]));     // Name
-            row.appendChild(this._cell('col-type', l[93]));     // Type
-            row.appendChild(this._cell('col-size', l[87]));     // Size
-            row.appendChild(this._cell('col-date', l[94]));     // Last modified
+            row.appendChild(this._headerCell('col-name', 'name', l[86]));   // Name
+            row.appendChild(this._headerCell('col-type', 'type', l[93]));   // Type
+            row.appendChild(this._headerCell('col-size', 'size', l[87]));   // Size
+            row.appendChild(this._headerCell('col-date', 'date', l[94]));   // Last modified
+            row.appendChild(this._cell('col-actions', ''));
             return row;
+        }
+
+        /**
+         * Creates a sortable column header, styled like the FM grid's own
+         * @param {String} cls Cell class
+         * @param {String} field Field to sort by
+         * @param {String} label Column label
+         * @returns {HTMLElement} Header cell
+         */
+        _headerCell(cls, field, label) {
+            const cell = document.createElement('div');
+            const arrow = document.createElement('div');
+            const {by, dir} = this.active.sort;
+
+            cell.className = cls;
+            arrow.className = `arrow ${field} sprite-fm-mono icon-arrow-left-thin-solid`;
+            arrow.textContent = label;
+
+            if (by === field) {
+                arrow.classList.add(dir > 0 ? 'desc' : 'asc');
+            }
+            arrow.addEventListener('click', () => this._sortBy(field));
+
+            cell.appendChild(arrow);
+            return cell;
+        }
+
+        /**
+         * Sorts the listing by a column, reversing it when already sorted by that one
+         * @param {String} field Field to sort by
+         * @returns {void}
+         */
+        _sortBy(field) {
+            const {sort} = this.active;
+
+            sort.dir = sort.by === field ? -sort.dir : 1;
+            sort.by = field;
+
+            this._render();
+        }
+
+        /**
+         * Sorts folders and files using the active sort, falling back to name
+         * @param {Array} folderNames Folder names in the current path
+         * @param {Array} files File entries in the current path
+         * @returns {Object} Sorted folder names and files
+         */
+        _sortEntries(folderNames, files) {
+            const {by, dir} = this.active.sort;
+
+            // Folders are always sorted by name and stay above files, matching the FM
+            const names = [...folderNames].sort((a, b) => M.compareStrings(a, b, dir));
+
+            const value = {
+                size: (f) => f.size || 0,
+                date: (f) => f.mtime || 0,
+                type: (f) => this._typeLabel(f)
+            }[by];
+
+            const sorted = [...files].sort((a, b) => {
+                const x = value && value(a);
+                const y = value && value(b);
+                let res = 0;
+
+                if (typeof x === 'string') {
+                    res = M.compareStrings(x, y, 1);
+                }
+                else if (value) {
+                    res = x - y;
+                }
+                return dir * (res || M.compareStrings(a.name, b.name, 1));
+            });
+
+            return {folderNames: names, files: sorted};
+        }
+
+        /**
+         * Renders the archive itself as a single folder, before it has been read
+         * @returns {HTMLElement} Folder row
+         */
+        _renderArchiveRow() {
+            const {node} = this.active;
+            const name = String(node.name || '').replace(/\.[^.]+$/, '');
+            const row = document.createElement('div');
+
+            row.className = 'zip-explorer-row zip-explorer-folder';
+            row.appendChild(this._nameCell(name, 'icon-folder-24'));
+            row.appendChild(this._cell('col-type', l[1049]));   // Folder
+            row.appendChild(this._cell('col-size', bytesToSize(node.s, 1)));
+            row.appendChild(this._cell('col-date', EMPTY_CELL));
+            const items = [this._openItem(() => this._openDeferred())];
+            const openMenu = (e, target, pos) => this._showMenu(e, target, items, pos);
+
+            row.appendChild(this._actionsCell(openMenu));
+            row.addEventListener('dblclick', () => this._openDeferred());
+            this._bindRowMenu(row, openMenu);
+
+            return row;
+        }
+
+        /**
+         * Loads and displays the contents of a deferred archive
+         * @param {Boolean} [silent] Skip the history entry, when restoring from one
+         * @returns {Promise<Boolean>} Whether the archive could be read
+         */
+        _openDeferred(silent) {
+            if (!this.active || this.active.tree) {
+                return Promise.resolve(false);
+            }
+            eventlog(501440); // Open archive contents clicked
+
+            const {node} = this.active;
+            this._renderStatus(l.zip_reading_archive, true);
+
+            return this._loadArchive(node).then((ok) => {
+                // Push a history entry for Back navigation, unless restoring from history
+                if (ok && !silent) {
+                    this._pushState();
+                }
+                return ok;
+            }).catch((ex) => {
+                if (d) {
+                    console.warn('[zipBrowser] openArchive() failed:', ex);
+                }
+                this.errorOnOverquota(ex);
+                this._renderStatus(ex && ex.zipFriendly ? ex.message : l.zip_read_error);
+                return false;
+            });
         }
 
         _renderFolderRow(name) {
@@ -1482,27 +2398,47 @@ lazy(mega, 'zipBrowser', () => {
             row.appendChild(this._cell('col-type', l[1049]));   // Folder
             row.appendChild(this._cell('col-size', EMPTY_CELL));
             row.appendChild(this._cell('col-date', EMPTY_CELL));
-            row.addEventListener('dblclick', () => {
+
+            const enter = () => {
                 const newPath = this.active.path ? `${this.active.path}/${name}` : name;
                 this.navigateTo(newPath);
-            });
+            };
+            const items = [this._openItem(enter)];
+            const openMenu = (e, target, pos) => this._showMenu(e, target, items, pos);
+
+            row.appendChild(this._actionsCell(openMenu));
+            row.addEventListener('dblclick', enter);
+            this._bindRowMenu(row, openMenu);
+
             return row;
         }
 
-        _renderFileRow(file) {
-            const row = document.createElement('div');
-            row.className = 'zip-explorer-row zip-explorer-file';
+        /**
+         * Returns an entry's file type label
+         * @param {Object} file Archive entry
+         * @returns {String} Type label
+         */
+        _typeLabel(file) {
+            let label = '';
 
-            let typeLabel = '';
             if (typeof filetype === 'function') {
                 // tryCatch wraps the (sync) filetype call; `false` suppresses logging.
-                typeLabel = tryCatch(() => filetype({name: file.name}, false), false)() || '';
+                label = tryCatch(() => filetype({name: file.name}, false), false)() || '';
             }
-            if (!typeLabel) {
+            if (!label) {
                 const ext = file.name.includes('.') ? file.name.split('.').pop().toUpperCase() : '';
-                typeLabel = ext ? l.zip_filetype_ext.replace('[X]', ext) : l.zip_filetype_file;
+                label = ext ? l.zip_filetype_ext.replace('[X]', ext) : l.zip_filetype_file;
             }
+            return label;
+        }
 
+        _renderFileRow(file) {
+            const locked = file.isEncrypted || file.isStrongEncrypted;
+            const row = document.createElement('div');
+
+            row.className = `zip-explorer-row zip-explorer-file${locked ? ' zip-explorer-locked' : ''}`;
+
+            const typeLabel = this._typeLabel(file);
             const sizeText = typeof bytesToSize === 'function'
                 ? bytesToSize(file.size, 1)
                 : `${file.size} B`;
@@ -1511,9 +2447,11 @@ lazy(mega, 'zipBrowser', () => {
                 ? time2date(file.mtime, 0)
                 : '';
 
-            const lock = file.isEncrypted ? this._spriteIcon('icon-lock-thin-outline', 'zip-explorer-lock') : null;
+            const lock = locked ? this._spriteIcon('icon-lock-thin-outline', 'simpletip') : null;
             if (lock) {
-                lock.title = l.zip_entry_encrypted_tooltip;
+                lock.dataset.simpletip = l.zip_entry_encrypted_tooltip;
+                lock.dataset.simpletipposition = 'top';
+                lock.dataset.simpletipoffset = '4';
             }
 
             row.appendChild(this._nameCell(file.name, this._iconClass(file), lock));
@@ -1521,16 +2459,55 @@ lazy(mega, 'zipBrowser', () => {
             row.appendChild(this._cell('col-size', sizeText));
             row.appendChild(this._cell('col-date', dateText));
 
-            // Double-click a file to download (extract) it from the archive.
-            row.addEventListener('dblclick', () => this._triggerDownload(file));
+            // @todo Remove condition once password-protected entries can be read
+            if (locked) {
+                row.appendChild(this._cell('col-actions', ''));
+                row.addEventListener('click', () => this._selectRow(row));
 
-            // Right-click shows our own one-item ("Download") context menu.
-            row.addEventListener('contextmenu', (e) => {
+                return row;
+            }
+
+            const items = this._fileMenuItems(file);
+            const openMenu = (e, target, pos) => this._showMenu(e, target, items, pos);
+
+            row.appendChild(this._actionsCell(openMenu));
+
+            // Double-click a file to download (extract) it from the archive
+            row.addEventListener('dblclick', () => this._triggerDownload(file));
+            this._bindRowMenu(row, openMenu);
+
+            return row;
+        }
+
+        /**
+         * Creates the actions cell with a button that opens the row's context menu
+         * @param {Function} openMenu Called with the click event and the button
+         * @returns {HTMLElement}
+         */
+        _actionsCell(openMenu) {
+            const cell = document.createElement('div');
+            cell.className = 'col-actions';
+
+            const link = document.createElement('a');
+            link.className = 'grid-url-arrow';
+
+            const icon = this._spriteIcon('icon-more-vertical-thin-outline', 'simpletip');
+            icon.dataset.simpletip = l.more_actions;
+            icon.dataset.simpletipposition = 'top';
+            link.appendChild(icon);
+
+            link.addEventListener('click', (e) => {
                 e.preventDefault();
                 e.stopPropagation();
-                this._showFileMenu(e, file, row);
+                this._selectRow(link.closest('.zip-explorer-row'));
+                openMenu(e, link, 'bottomRight');
             });
-            return row;
+
+            // The row downloads on double-click; double-clicking the button must not.
+            link.addEventListener('dblclick', (e) => e.stopPropagation());
+
+            cell.appendChild(link);
+            return cell;
         }
 
         /**
@@ -1562,67 +2539,220 @@ lazy(mega, 'zipBrowser', () => {
         }
 
         /**
-         * Show the file-row context menu ("Download", "Copy"), reusing MEGA's
-         * generic menu component + MegaButton items (so they get the exact FM
-         * styling). DOM built without innerHTML.
+         * Selects a row, clearing the previous selection
+         * @param {HTMLElement} row Row element
+         * @returns {void}
          */
-        _showFileMenu(e, file, row) {
+        _selectRow(row) {
+            const {grid} = this.active || {};
+
+            if (grid) {
+                for (const selected of grid.querySelectorAll('.ui-selected')) {
+                    selected.classList.remove('ui-selected');
+                }
+            }
+            if (row) {
+                row.classList.add('ui-selected');
+            }
+        }
+
+        /**
+         * Selects a row on click, and opens its menu on right-click
+         * @param {HTMLElement} row Row element
+         * @param {Function} openMenu Menu opener for that row
+         * @returns {void}
+         */
+        _bindRowMenu(row, openMenu) {
+            row.addEventListener('click', () => this._selectRow(row));
+
+            row.addEventListener('contextmenu', (e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                this._selectRow(row);
+                openMenu(e, row);
+            });
+        }
+
+        /**
+         * Shows a row's context menu
+         * @param {Object} e Event that opened it
+         * @param {HTMLElement} target Element to anchor the menu to
+         * @param {Array} items Menu items as {text, icon, onClick}
+         * @param {String} [pos] Anchoring mode, defaults to the pointer
+         * @returns {void}
+         */
+        _showMenu(e, target, items, pos) {
             if (!(mega.ui && mega.ui.menu) || typeof MegaButton !== 'function') {
-                // No menu component available - fall back to a direct download.
-                this._triggerDownload(file);
+                // No menu component available, fall back to the primary action
+                if (items.length) {
+                    items[0].onClick();
+                }
                 return;
             }
+            const contents = document.createElement('div');
 
-            // Mirror the FM context menu: a `.context-menu-items` wrapper holding
-            // MegaButton items (which produce the exact `.nav-elem.context-button`
-            // markup/styling FM uses).
-            const items = document.createElement('div');
-            items.className = 'context-menu-items';
+            for (let i = 0; i < items.length; i++) {
+                const {text, icon, onClick} = items[i];
 
-            // eslint-disable-next-line no-new
-            new MegaButton({
-                parentNode: items,
-                type: 'fullwidth',
-                text: l[58],   // Download
-                icon: 'sprite-fm-mono icon-arrow-down-circle-thin-outline',
-                iconSize: 24,
-                componentClassname: 'context-button text-icon',
-                onClick: () => {
-                    mega.ui.menu.hide();
-                    this._triggerDownload(file);
-                }
-            });
-
-            // Copy-to-cloud is offered only outside folder links (a folder link has no
-            // signed-in upload target by design - download is the only action there).
-            if (!folderlink) {
                 // eslint-disable-next-line no-new
                 new MegaButton({
-                    parentNode: items,
+                    parentNode: this._menuSection(contents),
                     type: 'fullwidth',
-                    text: l[63],   // Copy
-                    icon: 'sprite-fm-mono icon-copy-thin-outline',
+                    text,
+                    icon,
                     iconSize: 24,
                     componentClassname: 'context-button text-icon',
                     onClick: () => {
-                        mega.ui.menu.hide();
-                        this._triggerCopy(file);
+                        this._hideMenu();
+                        onClick();
                     }
                 });
             }
 
-            // mega.ui.menu positions a contextmenu event via originalEvent.clientX/Y
-            // and reads (eventTarget||event.currentTarget).getBoundingClientRect().
+            // mega.ui.menu uses originalEvent.clientX/Y for positioning
+            // and gets the target's bounding rect from eventTarget or currentTarget
             const jev = new $.Event('contextmenu');
             jev.originalEvent = e;
 
-            mega.ui.menu.show({
+            const {menu} = mega.ui;
+
+            // Clear the row highlight whenever the menu is hidden
+            menu.off('hide.zipSelection');
+            menu.one('hide.zipSelection', () => this._selectRow(false));
+
+            menu.show({
                 name: 'zip-context-menu',
-                classList: ['context-menu'],
                 event: jev,
-                eventTarget: row,
-                contents: [items]
+                eventTarget: target,
+                contents: [contents],
+                ...pos ? {pos} : {},
+                ...this.active && this.active.standalone ? this._standaloneMenuDismissal() : {}
             });
+        }
+
+        /**
+         * Builds the "Open" menu item
+         * @param {Function} onClick Action to run
+         * @returns {Object} Menu item
+         */
+        _openItem(onClick) {
+            return {text: l[865], icon: 'sprite-fm-mono icon-opened-folder', onClick};
+        }
+
+        /**
+         * Builds the menu items for a file entry
+         * @param {Object} file Archive entry
+         * @returns {Array} Menu items
+         */
+        _fileMenuItems(file) {
+            const items = [{
+                text: l[58],   // Download
+                icon: 'sprite-fm-mono icon-arrow-down-circle-thin-outline',
+                onClick: () => this._triggerDownload(file)
+            }];
+
+            // Saving into the cloud is offered everywhere but folder links, which have no
+            // signed-in upload target by design - download is the only action there. In the
+            // FM it copies straight into a folder the user picks ("Copy"); on a file link
+            // the FM isn't loaded, so it reads as "Save to MEGA" and continues there.
+            if (!folderlink) {
+                const {standalone} = this.active;
+
+                items.push({
+                    text: standalone
+                        ? self.u_attr ? l.btn_imptomega : l.save_to_mega_acc
+                        : l[63],   // Copy
+                    icon: `sprite-fm-mono icon-${standalone ? 'cloud-upload' : 'copy'}-thin-outline`,
+                    onClick: () => {
+                        if (standalone) {
+                            this._triggerSave(file);
+                        }
+                        else {
+                            this._triggerCopy(file);
+                        }
+                    }
+                });
+            }
+            return items;
+        }
+
+        /**
+         * Creates a menu section for an item
+         * @param {HTMLElement} parent Menu contents element
+         * @returns {HTMLElement} Menu section
+         */
+        _menuSection(parent) {
+            const section = document.createElement('div');
+
+            section.className = 'context-section';
+            parent.appendChild(section);
+
+            return section;
+        }
+
+        /**
+         * Hides the shared menu
+         * @returns {void}
+         */
+        _hideMenu() {
+            const {menu} = mega.ui;
+
+            menu.hide();
+            menu.trigger('close');
+        }
+
+        /**
+         * Returns menu callbacks for handling dismissal outside the FM
+         * Standalone hosts are outside $fmholder, so the FM's global dismissal handler
+         * does not reach them.
+         * @returns {Object} Callbacks to pass to mega.ui.menu.show()
+         */
+        _standaloneMenuDismissal() {
+            if (this.menuDismissal) {
+                return this.menuDismissal;
+            }
+            const {menu} = mega.ui;
+
+            const close = (ev) => {
+                // Ignore clicks inside the menu; its items handle those themselves
+                if (ev.type === 'click' && menu.domNode && menu.domNode.contains(ev.target)) {
+                    return;
+                }
+                menu.hide();
+                menu.trigger('close');
+            };
+
+            const onKeyDown = (ev) => {
+                if (ev.key === 'Escape') {
+                    close(ev);
+                }
+            };
+
+            // Safe to call multiple times; removing unbound listeners has no effect
+            const detach = () => {
+                document.removeEventListener('click', close);
+                document.removeEventListener('contextmenu', close);
+                window.removeEventListener('popstate', close);
+                window.removeEventListener('keydown', onKeyDown, false);
+                menu.off('clear.zipBrowserMenu');
+            };
+
+            // Reuse the callbacks so repeated show() calls don't stack up listeners
+            this.menuDismissal = {
+                onShow: () => {
+                    document.addEventListener('click', close);
+                    document.addEventListener('contextmenu', close);
+                    window.addEventListener('popstate', close);
+                    window.addEventListener('keydown', onKeyDown, false);
+
+                    // Another menu can clear this shared menu without firing onClose
+                    // Detach the listeners so they don't affect the next menu
+                    menu.one('clear.zipBrowserMenu', detach);
+                },
+                onClose: detach
+            };
+
+            return this.menuDismissal;
         }
 
         /**

@@ -23,6 +23,11 @@
     position: relative;
 }
 
+.download-page .download-grid.no-pad {
+    padding-left: 0;
+    padding-right: 0;
+}
+
 .download-page .main-pad {
     grid-column: 1 / 2;
     grid-row: 2 / 3;
@@ -46,6 +51,14 @@
 
 .download-page .dl-header-container {
     overflow: hidden;
+}
+
+.download-page .download-grid.no-pad .dl-header-container {
+    padding: 0 24px;
+}
+
+.download-page .download-grid.no-pad .fileinfo .size {
+    display: none;
 }
 
 .download-page .dl-header {
@@ -99,7 +112,6 @@
 .download-page .dl-header button + button.icon-only {
     margin-inline-start: 4px;
 }
-
 
 @media only screen and (max-width: 900px) {
     .download-page .dl-header {
@@ -284,6 +296,62 @@
 
 .download-page .CodeMirror-wrap .CodeMirror-overlayscroll-vertical {
     margin-inline-end: 4px;
+}
+
+
+/* ZIP content viewer */
+
+.download-page .zip-explorer-overlay {
+    z-index: 1;
+}
+
+.download-page .zip-explorer-overlay * {
+    user-select: none !important;
+    -webkit-user-select: none !important;
+}
+
+.download-page .zip-explorer-row:not(.zip-explorer-header) {
+    padding: 4px 24px;
+}
+
+.download-page .zip-explorer-row .item-type-icon {
+    --icon-size: 32px;
+    margin-inline-start: -2px;
+}
+
+/* ZIP Breadcrumbs */
+
+.download-page .dl-breadcrumb {
+    align-items: center;
+    display: flex;
+    overflow: hidden;
+}
+
+.download-page .dl-breadcrumb:not(:empty) ~ .filename {
+    display: none;
+}
+
+.download-page .dl-breadcrumb .zip-explorer-crumbs {
+    color: var(--mobile-text-secondary);
+    font: var(--mobile-font-caption-large-regular);
+}
+
+.download-page .dl-breadcrumb .zip-explorer-crumb {
+    color: var(--mobile-text-secondary);
+    font: var(--mobile-font-caption-large-regular);
+    padding: 0 4px;
+    text-decoration: none;
+}
+
+.download-page .dl-breadcrumb .zip-explorer-crumb:last-child {
+    color: var(--mobile-text-primary);
+    font: var(--mobile-font-caption-large-bold);
+}
+
+.download-page .dl-breadcrumb .zip-explorer-sep {
+    --mask-color: var(--mobile-text-secondary);
+    flex: 0 0 auto;
+    margin: 4px 8px;
 }
 
 
@@ -614,6 +682,7 @@
     display: flex;
     font: var(--mobile-font-heading-h3);
     overflow: hidden;
+    padding: 0 4px;
 }
 
 .download-page .dl-header .filename .name {

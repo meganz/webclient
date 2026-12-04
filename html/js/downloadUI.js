@@ -7,6 +7,18 @@ lazy(mega.ui, 'dlPage', () => {
     }
 
     const ce = (n, t, a) => mCreateElement(n, a, t);
+
+    const splitFileName = (filename) => {
+        if (!filename) {
+            filename = 'unknown.bin';
+        }
+
+        const dot = filename.lastIndexOf('.');
+        const extPos = dot > 0 ? dot : filename.length;
+
+        return [filename.slice(0, extPos), filename.slice(extPos)];
+    };
+
     const startNode = document.getElementById('startholder');
     const maxSizeBytes = 10 * 1024 * 1024;
 
@@ -18,21 +30,36 @@ lazy(mega.ui, 'dlPage', () => {
             super(options);
 
             const header = this.domNode;
-            const filename = dl_node.name || 'unknown.bin';
-            const extPos = filename.lastIndexOf('.') || filename.length;
+            const [name, ext] = splitFileName(dl_node.name);
 
             header.classList.add('dl-header');
 
             const fileInfo = ce('div', header, {class: 'fileinfo'});
             const fileName = ce('div', fileInfo, {class: 'filename'});
 
-            ce('div', fileName, {class: 'name'}).textContent = filename.slice(0, extPos);
-            ce('span', fileName, {class: 'ext'}).textContent = filename.slice(extPos);
+            ce('div', fileName, {class: 'name'}).textContent = name;
+            ce('span', fileName, {class: 'ext'}).textContent = ext;
             ce('span', fileInfo, {class: 'size'}).textContent = bytesToSize(dl_node.s);
 
             const actions = ce('div', header, {class: 'actions'});
 
             this.dlButton = false;
+            this.crumbs = null;
+
+            // Show the path inside the archive
+            this.showBreadcrumb = () => {
+                if (!this.crumbs) {
+                    this.crumbs = ce('div', null, {class: 'dl-breadcrumb'});
+                    fileInfo.insertBefore(this.crumbs, fileName);
+                }
+                return this.crumbs;
+            };
+
+            this.hideBreadcrumb = () => {
+                if (this.crumbs) {
+                    this.crumbs.textContent = '';
+                }
+            };
 
             this.renderActions = (isCompact) => {
                 actions.textContent = '';
@@ -119,13 +146,25 @@ lazy(mega.ui, 'dlPage', () => {
                 });
             };
 
+            let observer = false;
+
             const handleResize = () => {
                 if (page !== 'download') {
                     window.removeEventListener('resize', handleResize);
+
+                    if (observer) {
+                        observer.disconnect();
+                    }
                     return;
                 }
                 header.classList.toggle('wrapped', header.clientHeight > 100);
             };
+
+            // Watch for DOM changes (e.g. active breadcrumbs) to use wrapped class correctly
+            observer = new MutationObserver(
+                () => delay('dlPage:headerResize', handleResize, 10)
+            );
+            observer.observe(header, {childList: true, subtree: true});
 
             window.addEventListener('resize', handleResize);
             handleResize();
@@ -155,6 +194,16 @@ lazy(mega.ui, 'dlPage', () => {
                 }
             };
 
+            const detach = () => {
+                document.removeEventListener('click', close);
+                window.removeEventListener('popstate', close);
+                window.removeEventListener('keydown', onKeyDown, false);
+                window.removeEventListener('wheel', preventDefault, {passive: false});
+                window.removeEventListener('touchmove', preventDefault, {passive: false});
+                menu.off('clear.dlHeaderMenu');
+                target.classList.remove('active');
+            };
+
             menu.show({
                 name: 'file-link-items',
                 event: ev,
@@ -163,14 +212,7 @@ lazy(mega.ui, 'dlPage', () => {
                 pos: 'bottomRight',
                 posOffset: {left: -11, top: 8},
                 resizeHandler: true,
-                onClose: () => {
-                    document.removeEventListener('click', close);
-                    window.removeEventListener('popstate', close);
-                    window.removeEventListener('keydown', onKeyDown, false);
-                    window.removeEventListener('wheel', preventDefault, {passive: false});
-                    window.removeEventListener('touchmove', preventDefault, {passive: false});
-                    target.classList.remove('active');
-                },
+                onClose: detach,
                 onShow: () => {
                     document.addEventListener('click', close);
                     window.addEventListener('popstate', close);
@@ -178,6 +220,10 @@ lazy(mega.ui, 'dlPage', () => {
                     window.addEventListener('wheel', preventDefault, {passive: false});
                     window.addEventListener('touchmove', preventDefault, {passive: false});
                     target.classList.add('active');
+
+                    // Replacing a shared menu can clear it without firing onClose,
+                    // Detach explicitly to reset the button state and remove the scroll-blocking listeners
+                    menu.one('clear.dlHeaderMenu', detach);
                 }
             });
         }
@@ -208,6 +254,9 @@ lazy(mega.ui, 'dlPage', () => {
             super(options);
 
             this.type = options.type || 'progress';
+
+            // hide()/show() debounce per widget, several 'entry' ones can be open at once
+            this.uid = options.uid || this.type;
 
             const {type, domNode} = this;
             const n = options.node;
@@ -285,15 +334,14 @@ lazy(mega.ui, 'dlPage', () => {
 
             // Progress widget content
             if (type === 'progress') {
-                const filename = n.name;
-                const extPos = filename.lastIndexOf('.') || filename.length;
+                const [name, ext] = splitFileName(n.name);
                 const cols = ce('div', node, {class: 'cols'});
 
                 // Container with file name and dl status
                 this.infoCn = ce('div', cols, {class: 'info-cn'});
                 const nameNode = ce('div', this.infoCn, {class: 'filename'});
-                ce('div', nameNode, {class: 'name'}).textContent = filename.slice(0, extPos);
-                ce('span', nameNode, {class: 'ext'}).textContent = filename.slice(extPos);
+                ce('div', nameNode, {class: 'name'}).textContent = name;
+                ce('span', nameNode, {class: 'ext'}).textContent = ext;
 
                 // Status container for moving to the header in case of widget collapse
                 this.statusCn = ce('div', this.infoCn, {class: 'status'});
@@ -395,6 +443,37 @@ lazy(mega.ui, 'dlPage', () => {
                 this.progressBar = ce('span', barNode, {class: 'bar'});
             }
 
+            // Widget for one archive entry: progress and cancel only, no pause or retry
+            if (type === 'entry') {
+                const [name, ext] = splitFileName(options.name);
+                const cols = ce('div', node, {class: 'cols'});
+
+                this.infoCn = ce('div', cols, {class: 'info-cn'});
+                const nameNode = ce('div', this.infoCn, {class: 'filename'});
+                ce('div', nameNode, {class: 'name'}).textContent = name;
+                ce('span', nameNode, {class: 'ext'}).textContent = ext;
+
+                this.statusCn = ce('div', this.infoCn, {class: 'status'});
+                this.statusCn.textContent = `${l[1042]}\u2026`; // Initializing...
+
+                this.prActions = ce('div', cols, {class: 'actions'});
+
+                // Also closes the widget once the transfer has stopped
+                this.cancelDlBtn = new MegaButton({
+                    parentNode: this.prActions,
+                    type: 'icon',
+                    componentClassname: 'text-icon secondary',
+                    icon: 'sprite-fm-mono icon-dialog-close-thin',
+                    iconSize: 24,
+                    simpletip: l[1196],
+                    simpletipPos: 'right',
+                    onClick: () => options.onCancel()
+                });
+
+                const barNode = ce('div', node, {class: 'progress-bar'});
+                this.progressBar = ce('span', barNode, {class: 'bar'});
+            }
+
             // Download MEGAsync app widget
             if (type === 'application') {
                 node = ce('div', node, {class: 'cols auto-wrap'});
@@ -433,13 +512,13 @@ lazy(mega.ui, 'dlPage', () => {
         hide() {
             this.domNode.classList.add('vo-hidden');
             this.isVisible = false;
-            delay(`dlPage:hide${this.type}Wg`, () => super.hide(), 600);
+            delay(`dlPage:hide${this.uid}Wg`, () => super.hide(), 600);
         }
 
         show() {
             this.isVisible = true;
             super.show();
-            delay(`dlPage:show${this.type}Wg`, () => this.domNode.classList.remove('vo-hidden'));
+            delay(`dlPage:show${this.uid}Wg`, () => this.domNode.classList.remove('vo-hidden'));
         }
     }
 
@@ -564,6 +643,7 @@ lazy(mega.ui, 'dlPage', () => {
 
             this.isInitialized = false;
             this.progressValue = 0;
+            this.data.entrySeq = 0;
             this.data.msd = res.msd || 0;
         },
 
@@ -587,7 +667,59 @@ lazy(mega.ui, 'dlPage', () => {
                 return this.renderText();
             }
 
+            if (type === 'archive') {
+                return this.renderArchive();
+            }
+
             this.renderFile();
+        },
+
+        /**
+         * Displays an archive contents
+         * @returns {void}
+         */
+        renderArchive() {
+            const {dlPage, header} = this.data;
+            const block = dlPage.querySelector('.download.archive-block');
+            const grid = dlPage.querySelector('.download-grid');
+
+            if (!block || !grid) {
+                return;
+            }
+
+            block.textContent = '';
+            block.classList.remove('hidden');
+
+            // The listing runs edge to edge - it brings its own padding per row
+            grid.classList.add('no-pad');
+
+            // Restore the archive when navigating Forward from the file link
+            const st = Object(history.state).zipBrowser;
+            const resumed = st && st.handle === dl_node.h ? st : false;
+
+            mega.zipBrowser.openArchive(dl_node, {
+                host: block,
+                standalone: true,
+                deferred: !resumed,
+                restore: !!resumed,
+                ticket: dl_node.link,
+                breadcrumbHost: header.showBreadcrumb(),
+
+                // Closing the archive view leaves the page with nothing to show, so
+                // fall back to the non-previewable file layout
+                onClose: () => {
+                    block.textContent = '';
+                    block.classList.add('hidden');
+                    grid.classList.remove('no-pad');
+                    header.hideBreadcrumb();
+
+                    if (page === 'download') {
+                        this.updateUI(false);
+                    }
+                }
+            })
+                .then((ok) => ok && resumed.path && mega.zipBrowser.navigateTo(resumed.path, true))
+                .catch(dump);
         },
 
         renderImage() {
@@ -691,8 +823,7 @@ lazy(mega.ui, 'dlPage', () => {
 
         renderFile() {
             const {dlPage} = this.data;
-            const filename = dl_node.name || 'unknown.bin';
-            const extPos = filename.lastIndexOf('.') || filename.length;
+            const [name, ext] = splitFileName(dl_node.name);
 
             // Main container
             let wrap = dlPage.querySelector('.download.info-block');
@@ -705,12 +836,12 @@ lazy(mega.ui, 'dlPage', () => {
             let node = ce('div', wrap, {class: 'content'});
 
             // Filetype icon
-            ce('i', node, {class: `item-type-icon-90 icon-${fileIcon({name: filename})}-90`});
+            ce('i', node, {class: `item-type-icon-90 icon-${fileIcon({name: name + ext})}-90`});
 
             // File name
             let subNode = ce('div', node, {class: 'info'});
-            ce('span', subNode, {class: 'overflow'}).textContent = filename.slice(0, extPos);
-            ce('span', subNode).textContent = filename.slice(extPos);
+            ce('span', subNode, {class: 'overflow'}).textContent = name;
+            ce('span', subNode).textContent = ext;
 
             // File size and type
             subNode = ce('div', node, {class: 'info sm-size'});
@@ -900,6 +1031,94 @@ lazy(mega.ui, 'dlPage', () => {
             if (appWg.isVisible) {
                 appWg.hide();
             }
+        },
+
+        /**
+         * Tracks an archive entry download in its own widget.
+         * The Transfer Progress Widget is unavailable here, its DOM lives in the FM
+         *
+         * @param {Object} options Entry name and cancel callback
+         * @returns {Object} Handle with update, finish and error
+         */
+        trackEntryDownload(options) {
+            const wcn = startNode.querySelector('.dl-widget-container');
+            const uid = `entry${++this.data.entrySeq}`;
+
+            let widget = false;
+            const destroy = () => {
+                if (widget) {
+                    const wg = widget;
+                    widget = false;
+                    wg.hide();
+                    delay(`dlPage:drop${uid}Wg`, () => wg.domNode.remove(), 900);
+                }
+            };
+
+            widget = new DlWidget({
+                parentNode: wcn,
+                componentClassname: 'hidden vo-hidden',
+                type: 'entry',
+                uid,
+                name: options.name,
+                onCancel: () => {
+                    destroy();
+
+                    if (options.onCancel) {
+                        options.onCancel();
+                    }
+                }
+            });
+            widget.show();
+
+            // Plain text while running, with an icon once stopped
+            const setStatus = (text, state) => {
+                const {statusCn} = widget;
+
+                statusCn.className = 'status';
+                statusCn.textContent = '';
+
+                if (!state) {
+                    statusCn.textContent = text;
+                    return;
+                }
+                statusCn.classList.add(state);
+                ce('i', statusCn, {
+                    class: state === 'error'
+                        ? 'sprite-fm-mono icon-alert-triangle-thin-outline'
+                        : 'sprite-fm-mono icon-check-circle-thin-outline'
+                });
+                ce('span', statusCn).textContent = text;
+            };
+
+            return {
+                update: (perc) => {
+                    if (!widget) {
+                        return;
+                    }
+                    const pc = perc ? ` (${perc}%)` : '';
+
+                    widget.progressBar.style.width = `${perc || 0}%`;
+                    setStatus(l.decrypting + pc);
+                },
+                finish: () => {
+                    if (!widget) {
+                        return;
+                    }
+                    widget.progressBar.style.width = '100%';
+                    setStatus(l.tfw_header_complete, 'complete');
+
+                    // Nothing left to act on
+                    delay(`dlPage:done${uid}Wg`, destroy, 4000);
+                },
+                error: (msg) => {
+                    if (!widget) {
+                        return;
+                    }
+                    // Kept on screen, the cancel button now dismisses it
+                    widget.progressBar.classList.add('error');
+                    setStatus(msg || l.zip_download_error, 'error');
+                }
+            };
         },
 
         showInitUI() {

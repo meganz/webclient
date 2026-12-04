@@ -839,7 +839,7 @@ mBroadcaster.addListener('fm:initialized', () => {
                     return;
                 }
 
-                if (localStorage.dlimp || self.dl_import) {
+                if (localStorage.dlimp || self.dl_import || self.zipImportPending || sessionStorage.zipimp) {
                     return _delayStart();
                 }
 

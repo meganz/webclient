@@ -3149,7 +3149,8 @@
 
                 $nameInput.off(eventName);
 
-                var nodeToSave = $.nodeSaveAs;
+                // capture the approved operation, another picker may reuse the globals while the quota is pending
+                const {nodeSaveAs: nodeToSave, saveAsContent: content, saveAsCallBack: callback} = $;
                 closeDialog();
 
                 M.getStorageQuota().then(data => {
@@ -3158,8 +3159,8 @@
                         return false;
                     }
 
-                    mega.fileTextEditor.saveFileAs(saveAsName, $.mcselected, $.saveAsContent, nodeToSave)
-                        .then($.saveAsCallBack || nop)
+                    mega.fileTextEditor.saveFileAs(saveAsName, t, content, nodeToSave)
+                        .then(callback || nop)
                         .catch(tell);
                     mega.quickAccessLocations.hit(t);
                 });

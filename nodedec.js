@@ -248,7 +248,7 @@ function crypto_decryptnode(n) {
                     // such a key enables the attacker to leverage the deobfuscation step (XORing the second half into
                     // the first half) to provoke an all-0 AES key. We have an override here (self.allowNullKeys) set by
                     // localStorage.allownullkeys for users who were using a bad client and still need their files.
-                    if (!self.allowNullKeys) {
+                    if ((self.allowNullKeys | 0) !== 1) {
                         const invalidFileKey =
                             k.length === 4 && k[0] === 0 && k[1] === 0 && k[2] === 0 && k[3] === 0 ||
                             k.length === 8 && k[0] === k[4] && k[1] === k[5] && k[2] === k[6] && k[3] === k[7];
@@ -1221,7 +1221,7 @@ lazy(self, 'decWorkerPool', function decWorkerPool() {
     /** @class decWorkerPool */
     return new class extends Array {
         get url() {
-            const WORKER_VERSION = 17;
+            const WORKER_VERSION = 18;
             return `${window.is_extension || window.is_karma ? '' : '/'}nodedec.js?v=${WORKER_VERSION}`;
         }
 

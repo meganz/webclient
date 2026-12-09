@@ -261,6 +261,7 @@ MegaData.prototype.addWebDownload = function(n, z, preview, zipname) {
     var entries = [];
     let quiet = false;
     const zipNames = new Set();
+    const queuedHandles = new Set();
 
     if (!preview && !z && (dlMethod === MemoryIO || dlMethod === WritableFileStreamIO)) {
         var nf = [], cbs = [];
@@ -369,7 +370,7 @@ MegaData.prototype.addWebDownload = function(n, z, preview, zipname) {
             }
             mega.tpw.removeRow(`dl_${n.h}`);
         }
-        if (!z && mega.tpw.hasDOMRow(`dl_${n.h}`)) {
+        if (queuedHandles.has(n.h) || !z && mega.tpw.hasDOMRow(`dl_${n.h}`)) {
             continue;
         }
         var entry = {
@@ -409,6 +410,7 @@ MegaData.prototype.addWebDownload = function(n, z, preview, zipname) {
             entry.customRequest = 'gd';
         }
 
+        queuedHandles.add(n.h);
         entries.push({node: n, entry: entry});
     }
 

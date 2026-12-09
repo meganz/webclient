@@ -252,16 +252,26 @@ lazy(mega.ui, 'searchbar', () => {
             let nodes;
             const chipBtn = $('button.search-chip', $topbar);
             const path = chipBtn.length && chipBtn.attr('data-location');
+            const location = locationFn(path);
+            const match = M.getFilterBySearchFn(term, location);
 
             if (self.fmdb && !folderlink && path !== 'photos') {
-                nodes = await fmdb.suggest(term, max, path, M.getFilterBySearchBasicFn(locationFn(path))).catch(dump);
+                nodes = await fmdb.suggest(term, max, path, M.getFilterBySearchBasicFn(location)).catch(dump);
             }
 
-            if (!nodes) {
-                nodes = M.getFilterBy(M.getFilterBySearchFn(term, locationFn(path)))
-                    .filter(n => n.p !== M.RubbishID)
-                    .sort(({name: na}, {name: nb}) => na.localeCompare(nb) || na.length - nb.length);
+            if (nodes) {
+                // Compensate for sqlite issue mentioned in suggest() by trying to fill from memory.
+                const seen = new Set(nodes.map(({h}) => h));
+                const asciiTerm = asciionly(term);
+                nodes = [...nodes, ...M.getFilterBy(
+                    n => !seen.has(n.h) && n.p !== M.RubbishID && (!asciiTerm || !asciionly(n.name)) && match(n)
+                )];
             }
+            else {
+                nodes = M.getFilterBy(n => n.p !== M.RubbishID && match(n));
+            }
+
+            nodes.sort(({name: na}, {name: nb}) => na.localeCompare(nb) || na.length - nb.length);
 
             searchResults.lastInput = term;
             searchResults.lastResults = nodes;

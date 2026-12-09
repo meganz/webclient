@@ -92,6 +92,9 @@
     --scrubber-width: 14px;
     --scrubber-opacity: 0.55;
 }
+.scrubber-tick.sub {
+    --scrubber-width: 4px;
+}
 .scrubber-tick.thinned {
     --scrubber-opacity: 0;
 }

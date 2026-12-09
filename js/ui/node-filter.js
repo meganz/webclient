@@ -27,7 +27,8 @@ lazy(mega.ui, 'mNodeFilter', () => {
                 if (M.albums || M.onDeviceCenter && mega.devices.ui.getRenderSection() === 'device-centre-folders') {
                     return false;
                 }
-                return !['shares', 'out-shares', 'file-requests'].includes(M.currentdirid);
+                return !['shares', 'out-shares', 'file-requests'].includes(M.currentdirid) &&
+                    M.currentCustomView.subType !== 'container';
             },
             match(n) {
                 if (n.t) {
@@ -126,7 +127,8 @@ lazy(mega.ui, 'mNodeFilter', () => {
                 if (M.albums || M.onDeviceCenter && mega.devices.ui.getRenderSection() === 'device-centre-folders') {
                     return false;
                 }
-                return !['shares', 'out-shares', 'file-requests'].includes(M.currentdirid);
+                return !['shares', 'out-shares', 'file-requests'].includes(M.currentdirid) &&
+                    M.currentCustomView.subType !== 'container';
             },
             match(n) {
                 if (n.t) {
@@ -836,7 +838,7 @@ lazy(mega.ui, 'mNodeFilter', () => {
         get viewEnabled() {
             return !(M.gallery
                 || M.chat
-                || M.currentrootid === 's4' && M.currentCustomView.subType !== 'bucket'
+                || M.currentrootid === 's4' && !['container', 'bucket'].includes(M.currentCustomView.subType)
                 || String(M.currentdirid).startsWith('user-management')
                 || pfcol
                 || mega.devices.ui.getRenderSection() === 'device-centre-devices');

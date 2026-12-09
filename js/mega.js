@@ -1584,6 +1584,10 @@ scparser.$bulkAdd(['psts', 'psts_v2'], function(a) {
         watchdog.notify('psts', (a.r === 's' && a.p) | 0);
     });
 
+    if (a.r === 's') {
+        pro.membershipPlansCacheStale = true;
+    }
+
     if (fminitialized && !pfid) {
         pro.processPaymentReceived(a);
     }

@@ -1564,7 +1564,7 @@ pro.propay = {
             if (storage && !enoughStorage) {
                 console.error('Selected plan does not have enough storage space');
             }
-            return !storage || enoughStorage;
+            return !storage || await enoughStorage;
 
         }
         catch (ex) {

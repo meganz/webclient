@@ -369,7 +369,20 @@ tryCatch(() => {
             return;
         }
 
+        const pstatus = u_attr.p;
+
         M.getAccountDetails().then(acc => {
+
+            // This 'ug' updates u_attr.p first, so accountData() never sees the plan change
+            if (pstatus !== u_attr.p) {
+                delete u_attr.tq;
+                M.storageQuotaCache = null;
+                M.checkStorageQuota(2);
+
+                if (fminitialized && !pfid && !is_mobile) {
+                    MegaStorageBlock.checkUpdate().catch(dump);
+                }
+            }
 
             // Downgrade?
             if (isFreeSnap(u_attr)) {

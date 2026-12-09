@@ -34,7 +34,9 @@ class MegaImportPassSelector {
             cards: this.getManagerCardData(cardList),
             onClick: (e) => {
                 this.clearFileSelection();
-                mega.ui.pm.settings.utils.getFile();
+                if (mega.pm.validateUserStatus()) {
+                    this.fileInput.click();
+                }
                 mega.ui.pm.settings.importSelected = e.currentTarget.value;
             }
         });
@@ -62,7 +64,6 @@ class MegaImportPassSelector {
         fileInput.style.display = 'none';
         fileInput.type = 'file';
         fileInput.accept = '.csv';
-        fileInput.id = 'file-select';
 
         fileInput.addEventListener('change', (e) => this.handleFileInput(e));
 

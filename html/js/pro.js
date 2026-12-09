@@ -211,6 +211,83 @@ var pro = {
         return obj;
     },
 
+    /**
+     * Prices a Pro Flexi activation for the account's current usage: the base plan plus enough
+     * blocks to cover the larger of the storage and transfer overage, at that overage's own block
+     * rate; a tie is 'both', at the storage rate. Summed from the API's own prices, exact - they can carry
+     * fractions of a cent, and the card and the sale round where they show or send.
+     * @param {Object} usage Bytes used now: {storage, transfer}.
+     * @param {Object} rates The plan's utqa sections {base, storage, transfer}: sizes in GB (s, t),
+     *     prices in cents (p with tax, pn before tax, lp / lpn local).
+     * @param {Boolean} taxed Whether tax applies (pro.taxInfo), so pn is the pre-tax price.
+     * @returns {Object|false} false when neither usage is over the base; otherwise
+     *     {overage: 'storage'|'transfer'|'both', blocks: {storage, transfer}, usedBytes, baseBytes, extraBytes,
+     *     quota: {storage, transfer}, euro: {base, extra, net, tax, gross}, local: {base, extra, net, tax,
+     *     gross}} - blocks over the base for each usage, sizes in bytes, amounts in currency units, base
+     *     and extra before tax.
+     */
+    calcFlexiActivation(usage, rates, taxed) {
+        'use strict';
+
+        const GB = pro.BYTES_PER_GB;
+        const {base, storage, transfer} = rates;
+        const blocksOver = (used, baseGB, blockGB) => {
+            return used > baseGB * GB ? Math.ceil((used - baseGB * GB) / (blockGB * GB)) : 0;
+        };
+
+        const storageBlocks = blocksOver(usage.storage, base.s, storage.s);
+        const transferBlocks = blocksOver(usage.transfer, base.t, transfer.t);
+        const chargedBlocks = Math.max(storageBlocks, transferBlocks);
+
+        if (!chargedBlocks) {
+            return false;
+        }
+
+        let overage = 'both';
+        if (storageBlocks !== transferBlocks) {
+            overage = storageBlocks > transferBlocks ? 'storage' : 'transfer';
+        }
+        const [block, blockGB] = overage === 'transfer' ? [transfer, transfer.t] : [storage, storage.s];
+
+        // Without tax, or with no pre-tax price sent, the whole price is net
+        const priceOf = (section, local) => {
+            const useLocal = local && section.lp !== undefined;
+            const gross = useLocal ? section.lp : section.p;
+            const preTax = useLocal ? section.lpn : section.pn;
+
+            return {gross, net: taxed && preTax !== undefined ? preTax : gross};
+        };
+
+        const amounts = (local) => {
+            const basePrice = priceOf(base, local);
+            const blockPrice = priceOf(block, local);
+            const net = basePrice.net + chargedBlocks * blockPrice.net;
+            const gross = basePrice.gross + chargedBlocks * blockPrice.gross;
+
+            return {
+                base: basePrice.net / 100,
+                extra: chargedBlocks * blockPrice.net / 100,
+                net: net / 100,
+                tax: (gross - net) / 100,
+                gross: gross / 100,
+            };
+        };
+
+        return {
+            overage,
+            blocks: {storage: storageBlocks, transfer: transferBlocks},
+            usedBytes: overage === 'both' ? Math.max(usage.storage, usage.transfer) : usage[overage],
+            baseBytes: base.s * GB,
+            extraBytes: chargedBlocks * blockGB * GB,
+            quota: {
+                storage: (base.s + chargedBlocks * storage.s) * GB,
+                transfer: (base.t + chargedBlocks * transfer.t) * GB,
+            },
+            euro: amounts(false),
+            local: amounts(true),
+        };
+    },
+
     async getTargetedDiscountInfo() {
         'use strict';
 
@@ -1094,6 +1171,11 @@ var pro = {
                 };
             }
 
+            // Raw cents and GB, copied before anything can divide them in place
+            const rawBd = plan[pro.UTQA_RES_INDEX_ACCOUNTLEVEL] === pro.ACCOUNT_LEVEL_PRO_FLEXI
+                && type1info && planFromApi.bd;
+            const flexiRates = rawBd && {base: {...rawBd.ba}, storage: {...rawBd.sto}, transfer: {...rawBd.trns}};
+
             lazy(pro.planObjects.planKeys, key, () => {
 
                 const thisPlan = {
@@ -1335,6 +1417,16 @@ var pro = {
                 defineDisplayed(thisPlan, 'currency', 'currencyLocal', 'currencyEuro');
                 defineDisplayed(thisPlan, 'taxInfo', 'taxInfoLocal', 'taxInfoEuro');
                 defineDisplayed(thisPlan, 'taxedPrice', 'taxedPriceLocal', 'taxedPriceEuro');
+
+                if (flexiRates) {
+                    /**
+                     * @param {Object} usage Bytes used now: {storage, transfer}.
+                     * @returns {Object|false} See pro.calcFlexiActivation.
+                     */
+                    thisPlan.getActivationPricing = (usage) => {
+                        return pro.calcFlexiActivation(usage, flexiRates, !!pro.taxInfo);
+                    };
+                }
 
                 // Compose undiscounted pricing for a given duration: each full 12 months at the
                 // yearly plan's price, the remainder at the monthly plan's price. Falls back to

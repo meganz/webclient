@@ -20,7 +20,7 @@ lazy(mega.ui, 'key', () => {
         }
         // Load the Pro page to choose plan, or the redeem page if a pending voucher is found.
         else if (localStorage.voucher) {
-            next = 'voucher';
+            next = 'redeem';
         }
         else {
             next = 'pro';

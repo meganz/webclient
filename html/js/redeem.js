@@ -79,7 +79,7 @@ var redeem = {
                 // No longer needed.
                 delete window.busUpgrade;
                 delete localStorage.voucher;
-                delete localStorage[data.code];
+                delete localStorage[`promo.${data.code}`];
 
                 if (window.u_attr && u_attr['^!promocode']) {
                     Promise.resolve(mega.attr.remove('promocode', -2, true)).dump(`promo-code-removal`);
@@ -1065,7 +1065,7 @@ var redeem = {
                         v.promotional = 1;
                         v.promoter = promo;
                         v.available = v.valid;
-                        localStorage[code] = promo;
+                        localStorage[`promo.${code}`] = promo;
                     }
 
                     // If Pro Flexi promotional voucher
@@ -1083,8 +1083,8 @@ var redeem = {
                 reject(ENOENT);
             };
 
-            if (promo === undefined && /^\d+$/.test(localStorage[code])) {
-                promo = localStorage[code];
+            if (promo === undefined && /^\d+$/.test(localStorage[`promo.${code}`])) {
+                promo = localStorage[`promo.${code}`];
             }
 
             if (promo !== undefined) {

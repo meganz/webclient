@@ -23,6 +23,8 @@ class MegaScrubber extends MegaComponent {
         this.keyIdx = Object.create(null);
         this.activeIdx = -1;
         this.hoverIdx = -1;
+        this.expanded = -1;
+        this.expandId = `scrubber.expand.${makeid(8)}`;
         this.pinned = 0;
         this.onLeave = e => {
 
@@ -39,6 +41,14 @@ class MegaScrubber extends MegaComponent {
 
     set entries(entries) {
 
+        // A rebuild mid-split carries on from where the ticks are
+        if (entries !== this.list && this.ticks.some(t => t.getAnimations().length)) {
+
+            this.list = entries;
+            this.regroup(this.expanded);
+            return;
+        }
+
         const cap = Math.max(1, Math.floor((this.domNode.clientHeight - 24) / 8));
         const months = Object.create(null);
 
@@ -47,14 +57,18 @@ class MegaScrubber extends MegaComponent {
         }
 
         const grain = entries.length <= cap ? 'd' : Object.keys(months).length <= cap ? 'm' : 'y';
+        const finer = {y: 'm', m: 'd'}[grain];
 
+        this.list = entries;
         this.periods = [];
         this.keyIdx = Object.create(null);
 
         for (let i = 0; i < entries.length; i++) {
 
             const prev = this.periods[this.periods.length - 1];
-            const unit = this.unitOf(entries[i].ts, grain);
+            const sub = !!finer && this.unitOf(entries[i].ts, grain) === this.expanded;
+            const g = sub ? finer : grain;
+            const unit = this.unitOf(entries[i].ts, g);
 
             if (!prev || prev.unit !== unit) {
 
@@ -62,9 +76,10 @@ class MegaScrubber extends MegaComponent {
                     key: entries[i].key,
                     ts: entries[i].ts,
                     unit,
+                    sub,
                     c: entries[i].c,
-                    label: time2date(entries[i].ts, {d: 2, m: 3, y: 14}[grain]),
-                    boundary: grain !== 'y' && (!prev || this.unitOf(prev.ts, grain === 'd' ? 'm' : 'y') !==
+                    label: time2date(entries[i].ts, {d: 2, m: 3, y: 14}[g]),
+                    boundary: !sub && grain !== 'y' && (!prev || this.unitOf(prev.ts, grain === 'd' ? 'm' : 'y') !==
                         this.unitOf(entries[i].ts, grain === 'd' ? 'm' : 'y'))
                 });
             }
@@ -76,6 +91,7 @@ class MegaScrubber extends MegaComponent {
         }
 
         this.hoverIdx = Math.min(this.hoverIdx, this.periods.length - 1);
+        this.activeIdx = this.activeKey === undefined ? -1 : this.keyIdx[this.activeKey] || 0;
         this.render(grain);
     }
 
@@ -83,10 +99,15 @@ class MegaScrubber extends MegaComponent {
 
         const idx = this.keyIdx[key] || 0;
 
-        if (Date.now() - this.pinned > 250 && idx !== this.activeIdx) {
+        if (Date.now() - this.pinned > 250) {
 
-            this.activeIdx = idx;
-            this.paint();
+            this.activeKey = key;
+
+            if (idx !== this.activeIdx) {
+
+                this.activeIdx = idx;
+                this.paint();
+            }
         }
     }
 
@@ -100,8 +121,16 @@ class MegaScrubber extends MegaComponent {
     render(grain) {
 
         const count = this.periods.length;
-        const step = count ? Math.min(16, (this.domNode.clientHeight - 24) / count) : 0;
-        const thin = step > 0 && step < 5 ? Math.ceil(5 / step) : 1;
+        const subs = this.periods.filter(p => p.sub).length;
+        const room = this.domNode.clientHeight - 24;
+        const fine = Math.min(16, room / 2 / subs);
+        const step = count ? Math.min(16, (room - subs * fine) / (count - subs)) : 0;
+        const first = this.periods.findIndex(p => p.sub);
+        const even = count ? Math.min(16, room / (count - Math.max(0, subs - 1))) : 0;
+        const thin = even > 0 && even < 5 ? Math.ceil(5 / even) : 1;
+
+        // Folded order, so a split leaves the labels and thinning as they were
+        const fold = i => i - Math.max(0, Math.min(i - first, subs - 1));
         let labels = grain === 'm';
         let last = -Infinity;
 
@@ -109,43 +138,77 @@ class MegaScrubber extends MegaComponent {
 
             if (this.periods[i].boundary) {
 
-                labels = (i - last) * step >= 14;
-                last = i;
+                labels = (fold(i) - last) * even >= 14;
+                last = fold(i);
             }
         }
 
-        if (this.grain === grain) {
-            this.ticksEl.textContent = '';
-        }
-        else {
+        let keep = this.tickOf;
+
+        if (this.grain !== grain) {
 
             const ticksEl = mCreateElement('div', {'class': 'scrubber-ticks'});
 
             this.ticksEl.replaceWith(ticksEl);
             this.ticksEl = ticksEl;
+            keep = new Map();
         }
 
+        const pitch = this.unfold(subs, fine, step);
+
         this.ticks = [];
+        this.tickOf = new Map();
 
         for (let i = 0; i < count; i++) {
 
-            const {boundary, ts} = this.periods[i];
-            const tick = mCreateElement('span', {'class': 'scrubber-tick'}, this.ticksEl);
+            const {boundary, sub, unit} = this.periods[i];
+            const tick = this.tickAt(i, keep.get(unit), grain === 'y' ? sub : labels);
+            const every = thin * Math.max(1, Math.ceil(5 / (pitch ? pitch[i] : even) / thin));
 
+            keep.delete(unit);
+            tick.style.flex = pitch ? `0 0 ${pitch[i]}px` : '';
             tick.classList.toggle('boundary', boundary);
-            tick.classList.toggle('thinned', !boundary && i % thin > 0);
-            mCreateElement('i', {'class': 'scrubber-line'}, tick);
-
-            if (labels && boundary) {
-                mCreateElement('span', {'class': 'scrubber-year'}, tick).textContent = time2date(ts, 14);
-            }
-
+            tick.classList.toggle('sub', sub);
+            tick.classList.toggle('thinned', !boundary && !sub && fold(i) % every > 0);
             this.ticks.push(tick);
+            this.tickOf.set(unit, tick);
+        }
+
+        for (const tick of keep.values()) {
+            tick.remove();
         }
 
         this.grain = grain;
         this.attr('aria-valuemax', Math.max(0, count - 1));
+
+        if (this.hoverIdx >= 0 && this.hasClass('open')) {
+            this.hoverIdx = this.indexAt(this.pointerY);
+        }
+
         this.paint();
+    }
+
+    tickAt(i, tick, labels) {
+
+        const {ts} = this.periods[i];
+
+        if (!tick) {
+
+            tick = mCreateElement('span', {'class': 'scrubber-tick'});
+            mCreateElement('i', {'class': 'scrubber-line'}, tick);
+            this.ticksEl.insertBefore(tick, i ? this.ticks[i - 1].nextSibling : this.ticksEl.firstChild);
+        }
+
+        const label = tick.querySelector('.scrubber-year');
+
+        if (labels && (!i || this.unitOf(this.periods[i - 1].ts, 'y') !== this.unitOf(ts, 'y'))) {
+            (label || mCreateElement('span', {'class': 'scrubber-year'}, tick)).textContent = time2date(ts, 14);
+        }
+        else if (label) {
+            label.remove();
+        }
+
+        return tick;
     }
 
     paint() {
@@ -194,9 +257,99 @@ class MegaScrubber extends MegaComponent {
 
         if (this.hoverIdx >= 0 || this.hasClass('open')) {
 
+            delay.cancel(this.expandId);
             this.removeClass('open');
             this.hoverIdx = -1;
-            this.paint();
+
+            if (this.expanded >= 0) {
+                this.regroup(-1);
+            }
+            else {
+                this.paint();
+            }
+        }
+    }
+
+    unfold(subs, fine, step) {
+
+        if (!subs) {
+            this.ticksEl.style.cssText = '';
+            return null;
+        }
+
+        const h = this.domNode.clientHeight;
+        const first = this.periods.findIndex(p => p.sub);
+        const after = this.periods.length - subs - first;
+        const min = Math.min(step, (h - 24) / (first + after + 1)) / 2;
+        const q = Math.max(Math.min(8, fine), Math.min(fine, (h - 12 - this.anchor - after * min) / subs));
+        const y = Math.max(12 + first * min, Math.min(this.anchor, h - 12 - subs * q - after * min));
+        const above = first && Math.max(min, Math.min(16, (y - 12) / first));
+        const below = after && Math.min(16, (h - 12 - y - subs * q) / after);
+
+        this.ticksEl.style.cssText = `justify-content: flex-start; padding-top: ${y - first * above}px`;
+
+        return this.periods.map((p, i) => p.sub ? q : i < first ? above : below);
+    }
+
+    regroup(unit) {
+
+        const rail = this.domNode.getBoundingClientRect().top;
+        const timing = {duration: 400, easing: 'cubic-bezier(0.4, 0, 0.2, 1)'};
+        const kept = new Map();
+        const from = Object.create(null);
+        const to = Object.create(null);
+        const old = [];
+
+        for (let i = 0; i < this.ticks.length; i++) {
+
+            const {top, bottom} = this.ticks[i].getBoundingClientRect();
+            const key = this.unitOf(this.periods[i].ts, this.grain);
+
+            kept.set(this.ticks[i], +getComputedStyle(this.ticks[i]).opacity);
+            from[key] = [from[key] ? from[key][0] : top - rail, bottom - rail];
+            old.push([this.ticks[i], key, top - rail, bottom - rail]);
+        }
+
+        if (unit !== this.expanded) {
+            this.anchor = from[unit] ? from[unit][0] : 0;
+        }
+
+        this.expanded = unit;
+        this.entries = this.list;
+
+        for (let i = 0; i < this.ticks.length; i++) {
+
+            const tick = this.ticks[i];
+            const top = tick.offsetTop;
+            const bottom = top + tick.offsetHeight;
+            const key = this.unitOf(this.periods[i].ts, this.grain);
+            const [a, b] = from[key] || [top, bottom];
+
+            to[key] = [to[key] ? to[key][0] : top, bottom];
+            tick.animate([
+                {transform: `translateY(${(a + b - top - bottom) / 2}px)`, opacity: kept.get(tick) || 0},
+                {transform: 'none', opacity: 1}
+            ], timing);
+        }
+
+        for (const [tick, key, top, bottom] of old) {
+
+            if (!tick.isConnected && to[key]) {
+
+                const [a, b] = to[key];
+
+                tick.style.cssText = `position: absolute; top: ${top}px; right: 0; left: 0; height: ${bottom - top}px`;
+                this.ticksEl.appendChild(tick);
+
+                if (tick.contains(this.cardEl)) {
+                    this.cardEl.classList.add('visible');
+                }
+
+                tick.animate([
+                    {transform: 'none', opacity: kept.get(tick)},
+                    {transform: `translateY(${(a + b - top - bottom) / 2}px)`, opacity: 0}
+                ], {...timing, fill: 'forwards'}).onfinish = () => tick.remove();
+            }
         }
     }
 
@@ -208,6 +361,7 @@ class MegaScrubber extends MegaComponent {
 
             this.pinned = Date.now();
             this.activeIdx = idx;
+            this.activeKey = period.key;
             this.trigger('change', period.key);
             this.paint();
         }
@@ -215,9 +369,24 @@ class MegaScrubber extends MegaComponent {
 
     indexAt(clientY) {
 
-        const {top, height} = this.ticks[0].getBoundingClientRect();
+        let lo = 0;
+        let hi = this.ticks.length - 1;
 
-        return Math.max(0, Math.min(this.ticks.length - 1, Math.floor((clientY - top) / height)));
+        // Layout positions, so the split animation doesn't move hit targets
+        while (lo < hi) {
+
+            const mid = lo + hi + 1 >> 1;
+            const {top} = this.ticks[mid].getBoundingClientRect();
+
+            if (top - new DOMMatrix(getComputedStyle(this.ticks[mid]).transform).m42 > clientY) {
+                hi = mid - 1;
+            }
+            else {
+                lo = mid;
+            }
+        }
+
+        return lo;
     }
 
     bindEvents() {
@@ -239,8 +408,22 @@ class MegaScrubber extends MegaComponent {
 
             const idx = this.indexAt(e.clientY);
 
+            this.pointerY = e.clientY;
+
             if (this.dragging && idx !== this.hoverIdx) {
                 this.jump(idx);
+            }
+
+            if (idx !== this.hoverIdx) {
+
+                delay(this.expandId, () => {
+
+                    const {sub, unit} = this.periods[this.hoverIdx] || {};
+
+                    if (sub === false && this.grain !== 'd') {
+                        this.regroup(unit);
+                    }
+                }, 1000);
             }
 
             _preview(idx);
@@ -317,6 +500,7 @@ class MegaScrubber extends MegaComponent {
                 return;
             }
 
+            delay.cancel(this.expandId);
             e.preventDefault();
             e.stopPropagation();
         });
@@ -338,6 +522,7 @@ class MegaScrubber extends MegaComponent {
 
     destroy() {
 
+        delay.cancel(this.expandId);
         document.removeEventListener('mouseout', this.onLeave);
         window.removeEventListener('blur', this.onLeave);
         super.destroy();

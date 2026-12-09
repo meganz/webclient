@@ -105,7 +105,9 @@ MegaData.prototype.menuItems = async function menuItems(evt, isTree) {
     const selNode = M.getNodeByHandle($.selected[0]);
     const sourceRoot = M.getSelectedSourceRoot(isSearch, isTree);
     let restrictedFolders = false;
-    const isInShare = M.currentrootid === 'shares' || M.onDeviceCenter && !!sharer(selNode.h);
+    const isInShare = M.currentrootid === 'shares' ||
+        M.onDeviceCenter && !!sharer(selNode.h) ||
+        $.selected.some(h => M.getNodeRoot(h) === 'shares');
 
     if (selNode && selNode.su && !M.getNodeByHandle(selNode.p)) {
         items['.leaveshare-item'] = 1;

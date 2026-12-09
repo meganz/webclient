@@ -2444,14 +2444,22 @@ lazy(pro, 'proplan2', () => {
 
             // They're from mega.io with a plan chosen, but they need to register first before going to /propay_x
             if (is_mobile && window.nextPage === '1' && window.pickedPlan){
-                return loadSubpage('register');
+                return loadSubPage('register');
             }
 
             loadingDialog.show('pricingReady');
             parsepage(pages.planpricing);
 
-            await fetchPlansData();
-            await fetchBusinessPlanInfo();
+            await fetchPlansData()
+                .then(fetchBusinessPlanInfo)
+                .catch((ex) => {
+                    if (page === 'pro') {
+                        loadingDialog.hide('pricingReady');
+                        throw ex;
+                    }
+                    // Left the page while loading: no error over the next page
+                    dump(ex);
+                });
 
             // Check if still on pro page
             if (page !== 'pro') {

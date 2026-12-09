@@ -89,7 +89,7 @@ lazy(T.ui, 'viewFilesLayout', () => {
         zipDownloadQueue: freeze({
             onclick(ev) {
                 stop(ev);
-                if (!ev.target.classList.contains('disabled')) {
+                if (!ev.currentTarget.classList.contains('disabled')) {
 
                     T.core.zipDownload(self.xhid)
                         .catch((ex) => Number(ex) !== self.EROLLEDBACK && tell(ex));
@@ -212,46 +212,89 @@ lazy(T.ui, 'viewFilesLayout', () => {
 
         async pollZipDownload(xh, elm) {
             const {z, zp, size: [, files]} = this.data.xi;
+            const {dom} = this.zipDownloadQueue;
 
             if (!z && files > 1) {
-                elm.classList.add('disabled');
-                this.zipDownloadQueue.dom.add(elm);
+                const label = elm.querySelector('span:not([class])');
 
-                if (zp) {
-                    const each = (cb, data) => {
-                        for (const elm of this.zipDownloadQueue.dom) {
-                            cb(elm, data);
-                        }
-                    };
-                    const star = (elm) => elm.classList.add('progress');
-                    const cmpl = (elm) => elm.classList.remove('progress', 'disabled');
-                    const prog = (elm, v) => {
-                        const pb = elm.querySelector('.progress-bar');
-                        if (pb) {
-                            pb.style.width = `${v / 65536 * 100}%`;
-                        }
-                    };
-                    each(star);
-                    each(prog, zp);
+                elm.classList.add('disabled', 'simpletip');
+                elm.dataset.simpletipClass = 'primary';
+                elm.disabled = true;
 
-                    if (this.zipDownloadQueue.dom.size === 1) {
+                if (label) {
+                    label.textContent = l.transferit_prep_zip_lbl;
+                    elm.dataset.simpletip = l.transferit_prep_zip_tip;
+                }
+                else {
+                    elm.dataset.simpletip = l.transferit_prep_zip_tip_full;
+                }
 
-                        do {
-                            await tSleep(2.1);
-                            const res = await T.core.getTransferInfo(xh).catch(dump);
-                            if (!res) {
-                                break;
-                            }
-                            if (res.z) {
-                                this.data.xi = res;
+                dom.add(elm);
 
-                                each(cmpl);
-                                break;
-                            }
-                            each(prog, res.zp);
-                        }
-                        while (this.zipDownloadQueue.dom.size);
+                const each = (cb, data) => {
+                    for (const elm of dom) {
+                        cb(elm, data);
                     }
+                };
+
+                // Move the progress bar of a download button
+                const prog = (elm, v) => {
+                    const pb = elm.querySelector('.progress-bar');
+
+                    elm.classList.add('progress');
+
+                    if (pb) {
+                        pb.style.width = `${v / 65536 * 100}%`;
+                    }
+                };
+
+                // Restore download button once its zip is ready
+                const cmpl = (elm) => {
+                    const own = elm.querySelector('span:not([class])');
+
+                    elm.classList.remove('progress', 'disabled');
+                    elm.disabled = false;
+                    delete elm.dataset.simpletipClass;
+
+                    if (own) {
+                        own.textContent = l.transferit_download_all;
+                        elm.classList.remove('simpletip');
+                        delete elm.dataset.simpletip;
+                    }
+                    else {
+                        elm.dataset.simpletip = l.transferit_download_all;
+                    }
+                };
+
+                // Packing may not have started yet, there is no progress to show then
+                if (zp) {
+                    each(prog, zp);
+                }
+
+                if (dom.size === 1) {
+                    let tick = 2.1;
+
+                    do {
+                        await tSleep(tick);
+                        const res = await T.core.getTransferInfo(xh).catch(dump);
+
+                        if (res && res.z) {
+                            this.data.xi = res;
+                            break;
+                        }
+
+                        if (res && res.zp) {
+                            each(prog, res.zp);
+                            tick = 2.1;
+                        }
+                        else {
+                            tick *= 1.5;
+                        }
+                    }
+                    while (tick < 10 && dom.size);
+
+                    // Always release the held buttons, even on timeout
+                    each(cmpl);
                 }
             }
             elm.addEventListener('click', this.zipDownloadQueue.onclick);

@@ -46,6 +46,8 @@ MegaData.prototype.renderMain = function(aUpdate) {
         this.rmSetupUI(aUpdate, aUpdate ? !!$.dbOpenHandle : false);
     }
 
+    this.initShortcutsAndSelection(container, aUpdate);
+
     if (
         this.v.length &&
         mega.ui.secondaryNav &&
@@ -57,8 +59,6 @@ MegaData.prototype.renderMain = function(aUpdate) {
     else if (mega.ui.secondaryNav) {
         mega.ui.secondaryNav.extHideFilterChip();
     }
-
-    this.initShortcutsAndSelection(container, aUpdate);
 
     if (!container || typeof container === 'string') {
         this.megaRender.destroy();

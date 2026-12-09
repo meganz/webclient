@@ -721,7 +721,7 @@ function u_setrsa(rsakey) {
                             var data = JSON.parse(u_attr['^!promocode']);
 
                             if (/^\d+$/.test(data[1])) {
-                                localStorage[data[0]] = data[1];
+                                localStorage[`promo.${data[0]}`] = data[1];
                             }
                             localStorage.voucher = data[0];
                         }

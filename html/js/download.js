@@ -50,6 +50,22 @@ function dlinfo(ph,key,next)
     });
 }
 
+/**
+ * Shows the appropriate UI for a file link without media attributes:
+ * archive content / text editor / default file info
+ */
+function showNonMediaUI(dlPage) {
+    'use strict';
+
+    if (!is_mobile && mega.zipBrowser.canOpen(dl_node)) {
+        dlPage.updateUI(true, 'archive');
+        return;
+    }
+
+    const isText = is_text(dl_node);
+    dlPage.updateUI(isText, isText ? 'text' : null);
+}
+
 // eslint-disable-next-line complexity
 async function setupSingleDownloadPage(res) {
     'use strict';
@@ -270,8 +286,7 @@ async function setupSingleDownloadPage(res) {
             }
             else {
                 // anything else
-                const isText = is_text(dl_node);
-                dlPage.updateUI(isText, isText ? 'text' : null);
+                showNonMediaUI(dlPage);
             }
         }
         else {
@@ -453,57 +468,12 @@ function start_import() {
         localStorage.dlimp = JSON.stringify(dl_import);
     })();
 
-    if (u_type) {
-        loadSubPage('fm');
-        return;
-    }
-
-    let _show;
-    var dialogHeader = l[20751];
-    var dialogTxt = l[20752];
-    var dialogType = `confirmation:!^${l[209]}!${l[171]}`;
-    var buttonEventRegister = () => {
-        mega.ui.signup.showDialog({
-            showLogin: true,
-            onAccountCreated(gotLoggedIn, accountData) {
-                if (gotLoggedIn) {
-                    console.assert(u_type, 'Invalid procedure...');
-                    return start_import();
-                }
-
-                security.register.cacheRegistrationData(accountData);
-                mega.ui.signup.showLinkDialog(accountData);
-            },
-            onBack() {
-                return _show && _show();
-            }
+    requireAccountToSave()
+        .then(() => loadSubPage('fm'))
+        .catch(() => {
+            dl_import = false;
+            delete localStorage.dlimp;
         });
-    };
-
-    var buttonEventLogin = function() {
-        mega.ui.login.showRequiredDialog({minUserType: 3, skipInitialDialog: 1}).then(start_import);
-    };
-
-    _show = () => {
-        msgDialog(dialogType, l[1193], dialogHeader, dialogTxt, e => {
-            if (e) {
-                buttonEventRegister();
-            }
-            else if (e === null) {
-                dl_import = false;
-                delete localStorage.dlimp;
-            }
-            else {
-                buttonEventLogin();
-            }
-        });
-    };
-
-    if (is_mobile) {
-        _show = buttonEventLogin;
-    }
-
-    _show();
 }
 
 function dlcomplete(dl) {
@@ -621,4 +591,66 @@ function dlPageCleanup() {
             mega.tpw.clearRows(mega.tpw.DONE);
         }
     }
+}
+
+
+/**
+ * Asks a signed-out visitor to register or log in before saving to their cloud
+ * @returns {Promise} Resolves once signed in, rejects when the visitor backs out
+ */
+function requireAccountToSave() {
+    'use strict';
+
+    if (u_type) {
+        return Promise.resolve();
+    }
+
+    return new Promise((resolve, reject) => {
+        let _show;
+        const dialogType = `confirmation:!^${l[209]}!${l[171]}`;
+
+        const buttonEventRegister = () => {
+            mega.ui.signup.showDialog({
+                showLogin: true,
+                onAccountCreated(gotLoggedIn, accountData) {
+                    if (gotLoggedIn) {
+                        console.assert(u_type, 'Invalid procedure...');
+                        return resolve();
+                    }
+
+                    security.register.cacheRegistrationData(accountData);
+                    mega.ui.signup.showLinkDialog(accountData);
+                },
+                onBack() {
+                    return _show && _show();
+                }
+            });
+        };
+
+        const buttonEventLogin = () => {
+            mega.ui.login.showRequiredDialog({minUserType: 3, skipInitialDialog: 1})
+                .then(resolve)
+                .catch(reject);
+        };
+
+        _show = () => {
+            msgDialog(dialogType, l[1193], l[20751], l[20752], (e) => {
+                if (e) {
+                    buttonEventRegister();
+                }
+                else if (e === null) {
+                    reject();
+                }
+                else {
+                    buttonEventLogin();
+                }
+            });
+        };
+
+        if (is_mobile) {
+            _show = buttonEventLogin;
+        }
+
+        _show();
+    });
 }

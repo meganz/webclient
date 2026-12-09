@@ -473,6 +473,9 @@
 
         // Prevent the browser from opening the dropped file
         e.preventDefault();
+        if ($.dialog === 'avatar') {
+            return;
+        }
         e.stopPropagation();
 
         if (!optionReference.touchedElement) {

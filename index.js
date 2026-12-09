@@ -1398,7 +1398,7 @@ function init_page() {
             pro.propay.init();
         }
         else {
-            pro.proplan2.initPage();
+            pro.proplan2.initPage().catch(tell);
         }
     }
     else if (page.substr(0, 7) === 'payment') {
@@ -3139,10 +3139,6 @@ function loadSubPage(tpage, event) {
         mega.rad.log('NAV', [page, tpage, !!event]);
     }
 
-    if (typeof dlPageCleanup === 'function' && tpage[0] !== '!') {
-        dlPageCleanup();
-    }
-
     if (window.slideshowid) {
         mBroadcaster.sendMessage('trk:event', 'preview', 'close-nav', tpage, slideshowid);
     }
@@ -3156,11 +3152,21 @@ function loadSubPage(tpage, event) {
         return false;
     }
 
+    // The zip browser overlays the host page and re-renders from its own popstate
+    // listener, so routing here would tear that page down from underneath it
+    if (event && mega.zipBrowser && mega.zipBrowser.ownsState(event.state)) {
+        return false;
+    }
+
     if (folderlink) {
         flhashchange = true;
     }
     else if (tpage === page) {
         return false;
+    }
+
+    if (typeof dlPageCleanup === 'function') {
+        dlPageCleanup();
     }
 
     if (M.chat && megaChatIsReady) {

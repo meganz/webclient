@@ -254,8 +254,8 @@ MegaData.prototype.getSearchNameMatchFn = function(searchTerm) {
 
     // Simple glob/wildcard support.
     // spaces are replaced with *, and * moved to regexp's .* matching
-    var regex;
-    var str = String(searchTerm).toLowerCase().replace(/\s+/g, '*');
+    let regex;
+    const str = mega.intl.fold(String(searchTerm).toLowerCase()).replace(/\s+/g, '*');
 
     if (str.indexOf('*') !== -1) {
         try {
@@ -265,8 +265,8 @@ MegaData.prototype.getSearchNameMatchFn = function(searchTerm) {
     }
 
     return regex
-        ? ({ name }) => name && regex.test(name) || false
-        : ({ name }) => name && name.toLowerCase().includes(str) || false;
+        ? ({ name }) => name && regex.test(mega.intl.fold(name.toLowerCase())) || false
+        : ({ name }) => name && mega.intl.fold(name.toLowerCase()).includes(str) || false;
 };
 
 /**

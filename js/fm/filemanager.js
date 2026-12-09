@@ -546,6 +546,9 @@ FileManager.prototype.fireFMDependantActions = function() {
             M.importFileLink(dl_import[0], dl_import[1], dl_import[3], dl_import[2]).catch(dump);
             self.dl_import = false;
         }
+
+        // Resume the pending save-to-MEGA; the folder picker is only available in the FM
+        tryCatch(() => mega.zipBrowser.resumePendingSave().catch(dump))();
     });
 };
 
@@ -2661,8 +2664,8 @@ FileManager.prototype.addGridUI = function(refresh) {
         var id = $(this).parent().attr('id');
         var newFavState = Number(!M.isFavourite(id));
 
-        // Handling favourites is allowed for full permissions shares only
-        if (M.getNodeRights(id) > 1 && !missingkeys[id]) {
+        // Handling favourites is allowed for full permissions nodes only, and not for in-shares
+        if (M.getNodeRights(id) > 1 && !missingkeys[id] && M.getNodeRoot(id) !== 'shares') {
             M.favourite(id, newFavState);
             return false;
         }

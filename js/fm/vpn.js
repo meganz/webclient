@@ -82,17 +82,24 @@ class VpnCredsManager {
             });
     }
 
+    // API values go into the .conf verbatim: allow only address/hostname characters (no newlines)
+    static confValue(v) {
+        assert(typeof v === 'string' && /^[\w.:-]+$/.test(v), 'Invalid VPN config value.');
+        return v;
+    }
+
     static generateIniConfig(cred, locationId) {
         const subcluster = cred.locations[locationId].c[cred.vpnSubclusterId];
+        const value = VpnCredsManager.confValue;
 
         let config = '[Interface]\n';
         config += `PrivateKey = ${btoa(ab_to_str(cred.keypair.secretKey))}\n`;
-        config += `Address = ${cred.interfaceV4Address}/32, ${cred.interfaceV6Address}/128\n`;
-        config += `DNS = ${subcluster.dns.join(', ')}\n\n`;
+        config += `Address = ${value(cred.interfaceV4Address)}/32, ${value(cred.interfaceV6Address)}/128\n`;
+        config += `DNS = ${subcluster.dns.map(value).join(', ')}\n\n`;
         config += '[Peer]\n';
         config += `PublicKey = ${btoa(base64urldecode(cred.peerPublicKey))}\n`;
         config += 'AllowedIPs = 0.0.0.0/0, ::/0\n';
-        config += `Endpoint = ${subcluster.h}:51820\n`;
+        config += `Endpoint = ${value(subcluster.h)}:51820\n`;
         return config;
     }
 }

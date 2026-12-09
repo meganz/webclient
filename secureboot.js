@@ -2280,6 +2280,7 @@ else if (!browserUpdate) {
     jsl.push({f:'html/js/planpricing.js', n: 'planpricing_js', j:1});
     jsl.push({f:'html/js/propay.js', n: 'propay_js', j:1});
     jsl.push({f:'html/js/propay-utils.js', n: 'propay_utils_js', j:1});
+    jsl.push({f:'html/js/propay-flexi.js', n: 'propay_flexi_js', j:1});
     jsl.push({f:'html/js/propay-signup.js', n: 'propay_signup_js', j:1});
     jsl.push({f:'html/js/propay-dialogs.js', n: 'propay_js', j:1});
     jsl.push({f:'html/js/propay-billing.js', n: 'propay_billing_js', j:1});

@@ -79,7 +79,7 @@ var redeem = {
                 // No longer needed.
                 delete window.busUpgrade;
                 delete localStorage.voucher;
-                delete localStorage[data.code];
+                delete localStorage[`promo.${data.code}`];
 
                 if (window.u_attr && u_attr['^!promocode']) {
                     Promise.resolve(mega.attr.remove('promocode', -2, true)).dump(`promo-code-removal`);
@@ -602,6 +602,9 @@ var redeem = {
             u_attr.p = window.bCreatedVoucher ? 100 : vd.proNum;
         }
 
+        // No psts for a redemption, and psts needs the FM opened
+        pro.membershipPlansCacheStale = true;
+
         // If the user just signed up or Business account, redirect to the app onboarding
         if (signup || (u_type === 3 && vd.businessmonths && vd.proNum === pro.ACCOUNT_LEVEL_BUSINESS)) {
             sessionStorage.voucherData = JSON.stringify(vd);
@@ -1065,7 +1068,7 @@ var redeem = {
                         v.promotional = 1;
                         v.promoter = promo;
                         v.available = v.valid;
-                        localStorage[code] = promo;
+                        localStorage[`promo.${code}`] = promo;
                     }
 
                     // If Pro Flexi promotional voucher
@@ -1083,8 +1086,8 @@ var redeem = {
                 reject(ENOENT);
             };
 
-            if (promo === undefined && /^\d+$/.test(localStorage[code])) {
-                promo = localStorage[code];
+            if (promo === undefined && /^\d+$/.test(localStorage[`promo.${code}`])) {
+                promo = localStorage[`promo.${code}`];
             }
 
             if (promo !== undefined) {
@@ -1108,7 +1111,15 @@ var redeem = {
             self.getVoucherData(code)
                 .then(function(data) {
                     var redeem = function() {
-                        api.req({a: 'uavr', v: code}).then(({result: res}) => resolve({res, data})).catch(reject);
+                        api.req({a: 'uavr', v: code})
+                            .then(({result: res}) => {
+                                // Redeemed into a plan, with no psts
+                                if (data.promotional) {
+                                    pro.membershipPlansCacheStale = true;
+                                }
+                                resolve({res, data});
+                            })
+                            .catch(reject);
                     };
 
                     if (data.promotional) {

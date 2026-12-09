@@ -519,8 +519,10 @@ lazy(mega.ui, 'quotaDialogs', () => {
         return eligibleByPeriod[period];
     }
 
-    async function getPlanCards(viewMode, isBandwidth) {
-        await pro.loadMembershipPlans();
+    async function getPlanCards(viewMode, isBandwidth, plansLoaded) {
+        if (!plansLoaded) {
+            await pro.loadMembershipPlans();
+        }
         const quotaRes = quotaCache[isBandwidth ? 't' : 's'];
 
         let planArray = pro.membershipPlans.map(p => pro.getPlanObj(p));
@@ -735,15 +737,16 @@ lazy(mega.ui, 'quotaDialogs', () => {
         return { mode, quotaRes, planPageIds: renderSkeletons(mode, isBandwidth) };
     }
 
-    async function finishDialog(mode, planPageIds, isBandwidth) {
-        const plans = await getPlanCards(mode, isBandwidth);
+    async function finishDialog(mode, planPageIds, isBandwidth, plansLoaded) {
+        const plans = await getPlanCards(mode, isBandwidth, plansLoaded);
         finishPlans(plans, planPageIds, mode, isBandwidth);
         return mode;
     }
 
     async function redraw() {
         const planPageIds = renderSkeletons(activeMode, activeIsBandwidth);
-        return finishDialog(activeMode, planPageIds, activeIsBandwidth);
+        // The tabs show once the dialog's own load is done, so a switch re-renders those plans
+        return finishDialog(activeMode, planPageIds, activeIsBandwidth, true);
     }
 
     let remainderInterval = false;

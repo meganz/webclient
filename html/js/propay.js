@@ -658,7 +658,10 @@ pro.propay = {
         // TODO: Show inline loading dialog for stripe and bitcoin
 
         const apiId = this.planObj.id;
-        const price = (this.planObj.taxInfo || Object.create(null)).taxedPriceEuro || this.planObj.priceEuro;
+        const activation = this.flexi.getActivation();
+        const price = activation
+            ? Math.round(activation.euro.gross * 100) / 100
+            : (this.planObj.taxInfo || Object.create(null)).taxedPriceEuro || this.planObj.priceEuro;
         const currency = 'EUR';
         const itemNum = this.planObj.itemNum;
         const discountInfo = pro.propay.getDiscount();
@@ -698,6 +701,15 @@ pro.propay = {
             cc: pro.propay.billing.country,
             inv: ['business', 'invoice'].includes(pro.propay.billing.getBillingType()) ? 1 : 0,
         };
+
+        if (this.planObj.level === pro.ACCOUNT_LEVEL_PRO_FLEXI) {
+            utsRequest.v = 1;
+
+            // Without num the API prices storage alone; it adds num[2] to the storage blocks it counts
+            if (activation && activation.overage === 'transfer') {
+                utsRequest.num = [0, 0, activation.blocks.transfer - activation.blocks.storage];
+            }
+        }
 
         // State is stored as `${country}-${state}` (e.g. "US-CA") - send just the state code,
         // matching the format used in the `utc` extra payload.
@@ -973,6 +985,11 @@ pro.propay = {
                 eventlog(500717, String(ex));
 
                 tell(errorMessage);
+
+                // Usage may have crossed a block since the page loaded: re-price the card for the retry
+                if (ex === EINCOMPLETE && this.planObj.level === pro.ACCOUNT_LEVEL_PRO_FLEXI && this.onPropayPage()) {
+                    this.flexi.loadUsage().then(() => this.renderPlanInfo()).catch(dump);
+                }
 
                 this.skItems.continueBtn.endLoad('purchase');
             });
@@ -1509,7 +1526,7 @@ pro.propay = {
         try {
             // Fetch storage quota and membership plans in parallel
             const [storage] = await Promise.all([
-                u_attr && M.getStorageQuota(),
+                this.flexi.loadUsage(),
                 u_attr && voucherDialog.getLatestBalance(),
                 pro.loadMembershipPlans(),
                 !u_type && M.require('zxcvbn_js')
@@ -1547,7 +1564,7 @@ pro.propay = {
             if (storage && !enoughStorage) {
                 console.error('Selected plan does not have enough storage space');
             }
-            return !storage || enoughStorage;
+            return !storage || await enoughStorage;
 
         }
         catch (ex) {
@@ -1956,6 +1973,8 @@ pro.propay = {
         else {
             $taxInfo.addClass('hidden');
         }
+
+        this.flexi.render(this.flexi.getActivation());
 
         const $preDiscount = $('.pre-discount', $planCard).addClass('hidden');
 

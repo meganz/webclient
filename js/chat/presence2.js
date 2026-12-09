@@ -254,6 +254,11 @@ UserPresence.prototype.reconnect = function presence_reconnect(self) {
         self.keepalivechecktimer = false;
     }
 
+    // a URL that keeps failing may be stale (e.g. invalidated token), refetch after 3, 6, 12... failures
+    if (self.url && Number.isInteger(Math.log2(++self.attempts / 3))) {
+        self.url = false;
+    }
+
     if (self.url) {
         self.s = new WebSocket(self.url);
 
@@ -344,6 +349,7 @@ UserPresence.prototype.reconnect = function presence_reconnect(self) {
         };
 
         self.s.onmessage = function (m) {
+            self.attempts = 0;
             if (!this.canceled) {
                 if (PRESENCE2_DEBUG) {
                     console.error(

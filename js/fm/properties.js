@@ -297,7 +297,7 @@
 
             // Item type
             p.t22 = l[22149];
-            p.t23 = foldercnt ? l[1049] : filetype(n, 0, 1);
+            p.t23 = foldercnt ? l[1049] : escapeHTML(filetype(n, 0, 1));
 
             if (foldercnt) {
                 p.t6 = l[22147];

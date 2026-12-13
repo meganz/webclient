@@ -44,3 +44,8 @@
     transform: rotate(45deg);
     width: 12px;
 }
+
+.simpletip-tooltip.primary,
+.simpletip-tooltip.primary .tooltip-arrow::before {
+    background-color: var(--main-primary);
+}

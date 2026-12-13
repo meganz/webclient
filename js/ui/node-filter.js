@@ -24,10 +24,11 @@ lazy(mega.ui, 'mNodeFilter', () => {
             selection: false,
             eid: 99941,
             shouldShow() {
-                if (M.onDeviceCenter && mega.devices.ui.getRenderSection() === 'device-centre-folders') {
+                if (M.albums || M.onDeviceCenter && mega.devices.ui.getRenderSection() === 'device-centre-folders') {
                     return false;
                 }
-                return !['shares', 'out-shares', 'file-requests'].includes(M.currentdirid);
+                return !['shares', 'out-shares', 'file-requests'].includes(M.currentdirid) &&
+                    M.currentCustomView.subType !== 'container';
             },
             match(n) {
                 if (n.t) {
@@ -83,7 +84,7 @@ lazy(mega.ui, 'mNodeFilter', () => {
                 {
                     icon: 'file-text-thin-outline',
                     label: l.filter_chip_type_documents,
-                    data: ['word', 'text'],
+                    data: ['word', 'open-office', 'text'],
                     eid: 99944,
                     chipLabel: l.filtered_chip_documents,
                 },
@@ -123,10 +124,11 @@ lazy(mega.ui, 'mNodeFilter', () => {
             selection: false,
             eid: 99953,
             shouldShow() {
-                if (M.onDeviceCenter && mega.devices.ui.getRenderSection() === 'device-centre-folders') {
+                if (M.albums || M.onDeviceCenter && mega.devices.ui.getRenderSection() === 'device-centre-folders') {
                     return false;
                 }
-                return !['shares', 'out-shares', 'file-requests'].includes(M.currentdirid);
+                return !['shares', 'out-shares', 'file-requests'].includes(M.currentdirid) &&
+                    M.currentCustomView.subType !== 'container';
             },
             match(n) {
                 if (n.t) {
@@ -190,6 +192,9 @@ lazy(mega.ui, 'mNodeFilter', () => {
             title: l['17445'],
             selection: false,
             eid: 500018,
+            shouldShow() {
+                return !M.isAlbumsPage(2);
+            },
             match(n) {
 
                 const nodeAddedTime = n.ts * 1000;
@@ -261,6 +266,21 @@ lazy(mega.ui, 'mNodeFilter', () => {
                 // Get root dir name (or handle) e.g. what M.currentrootid would give if in a specific area
                 const root = M.getNodeRoot(n.h);
 
+                if (this.selection.includes(mega.devices.rootId)) {
+
+                    // Building the device folder tree is "expensive",  reuse it only for this filtering pass
+                    if (!this.dcMatch) {
+                        this.dcMatch = mega.devices.ui.getSearchFilterFn();
+                        queueMicrotask(() => {
+                            this.dcMatch = false;
+                        });
+                    }
+
+                    if (this.dcMatch(n)) {
+                        return true;
+                    }
+                }
+
                 // Match nodes in Cloud Drive, Favourites, Rubbish bin, Incoming shares,
                 // or Outgoing shares (NB: Outgoing shares (includes the external links - for now)
                 if ((this.selection.includes('cloud') && root === M.RootID) ||
@@ -305,6 +325,13 @@ lazy(mega.ui, 'mNodeFilter', () => {
                     eid: 99981
                 },
                 {
+                    icon: 'devices-thin-outline',
+                    label: l.device_centre,
+                    data: [mega.devices.rootId],
+                    chipLabel: l.filtered_device_centre,
+                    eid: 501442
+                },
+                {
                     icon: 'recents-filled',
                     label: l['20141'],
                     data: ['recents'],
@@ -345,6 +372,54 @@ lazy(mega.ui, 'mNodeFilter', () => {
                     data: ['s4'],
                     chipLabel: l.filtered_chip_s4,
                     eid: 99987
+                }
+            ]
+        },
+
+        datetaken: {
+            title: l.date_taken,
+            selection: false,
+            shouldShow() {
+                return M.isAlbumsPage(2);
+            },
+            match(n) {
+                return filters.dateadded.match.call(this, {ts: M.getNodeMediaTs(n) / 1000});
+            },
+            menu: [
+                {
+                    label: l.filter_chip_mdate_today,
+                    get data() {
+                        return new Date().setHours(0, 0, 0, 0);
+                    },
+                    chipLabel: l.filtered_chip_taken_today
+                },
+                {
+                    label: l.filter_chip_mdate_seven,
+                    get data() {
+                        return new Date().setDate(today.getDate() - 7);
+                    },
+                    chipLabel: l.filtered_chip_taken_seven
+                },
+                {
+                    label: l.filter_chip_mdate_thirty,
+                    get data() {
+                        return new Date().setDate(today.getDate() - 30);
+                    },
+                    chipLabel: l.filtered_chip_taken_thirty
+                },
+                {
+                    label: l.filter_chip_mdate_year,
+                    get data() {
+                        return currentYearStart;
+                    },
+                    chipLabel: l.filtered_chip_taken_year
+                },
+                {
+                    label: l.filter_chip_mdate_older,
+                    get data() {
+                        return -1;
+                    },
+                    chipLabel: l.filtered_chip_taken_older
                 }
             ]
         }
@@ -440,6 +515,10 @@ lazy(mega.ui, 'mNodeFilter', () => {
                 if (this.selectedIndex === -1) {
                     this.$text.text(this.ctx.title);
                     this.$element.removeClass('selected');
+                }
+                if (name === 'location') {
+                    $('a .icon-devices-thin-outline', this.el).parent()
+                        .toggleClass('hidden', !mega.devices.ui.hasDevices);
                 }
                 if (name === 'type' && u_attr && u_attr.s4) {
                     if (M.search || M.currentdirid === 'public-links' || M.currentdirid === 'faves') {
@@ -692,7 +771,10 @@ lazy(mega.ui, 'mNodeFilter', () => {
                     const chipBtn = $('button.search-chip', search);
                     const location = mega.ui.searchbar.locationFn(chipBtn.length && chipBtn.attr('data-location'));
 
-                    M.v = M.getFilterBy(M.getFilterBySearchFn($.trim($('.js-filesearcher', search).val()), location));
+                    const term = $.trim($('.js-filesearcher', search).val());
+
+                    M.v = M.getFilterBy(M.getFilterBySearchFn(term, location));
+                    M.appendSearchDevices(term);
                     M.renderMain();
 
                     mega.ui.searchbar.reinitiateSearchTerm();
@@ -756,8 +838,7 @@ lazy(mega.ui, 'mNodeFilter', () => {
         get viewEnabled() {
             return !(M.gallery
                 || M.chat
-                || M.albums
-                || M.currentrootid === 's4' && M.currentCustomView.subType !== 'bucket'
+                || M.currentrootid === 's4' && !['container', 'bucket'].includes(M.currentCustomView.subType)
                 || String(M.currentdirid).startsWith('user-management')
                 || pfcol
                 || mega.devices.ui.getRenderSection() === 'device-centre-devices');

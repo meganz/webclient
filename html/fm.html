@@ -823,6 +823,12 @@
                                 </div>
                                 <i class="sprite-fm-mono icon-chevron-down-thin-outline"></i>
                             </div>
+                            <div class="fm-filter-chip-button fm-filter-chip-datetaken">
+                                <div class="fm-filter-chip-button-text">
+                                    [$date_taken]
+                                </div>
+                                <i class="sprite-fm-mono icon-chevron-down-thin-outline"></i>
+                            </div>
                             <div class="fm-filter-reset hidden">
                                 [$filter_chip_reset]
                             </div>
@@ -847,6 +853,9 @@
                             <div class="selection-bar-col"></div>
                             <div class="spacer">&#183;</div>
                             <div class="selection-bar-size"></div>
+                            <button class="selection-bar-clear" aria-label="[$148]">
+                                <i class="sprite-fm-mono icon-dialog-close"></i>
+                            </button>
                         </div>
                         <div class="selection-links-wrapper">
                             <button class="mega-component nav-elem icon-only transparent-icon simpletip small js-statusbarbtn s4-key-download" data-simpletip="[$58]">
@@ -903,6 +912,9 @@
                             <button class="mega-component nav-elem icon-only transparent-icon simpletip small js-statusbarbtn share" data-simpletip="[$5631]">
                                 <i class="sprite-fm-mono icon-folder-users-thin-outline"></i>
                             </button>
+                            <button class="mega-component nav-elem icon-only transparent-icon simpletip small js-statusbarbtn preview" data-simpletip="[$album_play_slideshow]">
+                                <i class="sprite-fm-mono icon-play-square-thin-outline"></i>
+                            </button>
                             <button class="mega-component nav-elem icon-only transparent-icon simpletip small js-statusbarbtn manage-file-request" data-simpletip="[$file_request_dropdown_manage]">
                                 <i class="sprite-fm-mono icon-folder-arrow-02-thin-outline"></i>
                             </button>
@@ -958,21 +970,7 @@
 
                     <div id="media-section-right-controls" class="hidden">
                         <div class="gallery-tabs-bl flex flex-row gap-2 fm-filter-chips py-4 px-5 hidden">
-                            <div class="gallery-section-tabs flex flex-row items-center gap-2">
-                                <button class="gallery-tab-lnk fm-filter-chip-button gallery-tab-lnk-y years" data-folder="y">[$gallery_years]</button>
-                                <button class="gallery-tab-lnk fm-filter-chip-button gallery-tab-lnk-m months" data-folder="m">[$gallery_months]</button>
-                                <button class="gallery-tab-lnk fm-filter-chip-button gallery-tab-lnk-d days" data-folder="d">[$gallery_days]</button>
-                                <div class="vert-separator"></div>
-                                <button class="gallery-tab-lnk fm-filter-chip-button gallery-tab-lnk-a all" data-folder="a">[$gallery_all]</button>
-                            </div>
-                            <div class="gallery-section-discovery hidden">
-                                <button class="mega-button action gallery-close-discovery">
-                                    <div>
-                                        <i class="sprite-fm-mono icon-dialog-close"></i>
-                                    </div>
-                                    <span>[$gallery_exit_discovery]</span>
-                                </button>
-                            </div>
+                            <div class="gallery-section-tabs mega-component tab-group tab-slider tab-large"></div>
                         </div>
                     </div>
 
@@ -1021,6 +1019,14 @@
 
                     <div class="fm-header-grid-extra">
                         <i class="sprite-fm-mono icon-check sprite-fm-mono-after icon-minimise-after select-all-checkbox"></i>
+                        <div class="gallery-view-zoom-control">
+                            <button class="mega-component nav-elem icon-only transparent-icon zoom-out simpletip" data-simpletip="[$24927]">
+                                <i class="sprite-fm-mono icon-minus-thin-outline"></i>
+                            </button>
+                            <button class="mega-component nav-elem icon-only transparent-icon zoom-in simpletip" data-simpletip="[$24928]">
+                                <i class="sprite-fm-mono icon-plus-thin-outline"></i>
+                            </button>
+                        </div>
                     </div>
                 </div>
             </div>
@@ -2200,15 +2206,6 @@
             <div class="gallery-view hidden" id="gallery-view">
                 <div class="gallery-view-scrolling"></div>
 
-                <div class="gallery-view-zoom-control">
-                    <button class="btn-icon zoom-out simpletip" aria-label="" data-simpletip="[$24927]">
-                        <i class="sprite-fm-mono icon-minimise"></i>
-                    </button>
-                    <button class="btn-icon zoom-in simpletip" aria-label="" data-simpletip="[$24928]">
-                        <i class="sprite-fm-mono icon-add"></i>
-                    </button>
-                </div>
-
                 <!-- Templates for Gallery list -->
                 <div class="content-row template" id="gallery-cr-template">
                     <div class="content-block"></div>
@@ -2755,6 +2752,9 @@
                             </div>
                             <div class="overall-next-bill-wrapper custom-alpha">
                                 <div class="overall-next-bill-container">
+                                    <button class="mega-button large invoices-button js-dashboard-invoices-button hidden">
+                                        <span>[$19282]</span>
+                                    </button>
                                     <div class="title">[$bsn_nb]</div>
                                     <div class="next-bill-value local">
                                         <span class="value">0.00</span>
@@ -2762,20 +2762,15 @@
                                     </div>
                                     <span class="asterisk">*</span>
                                     <div class="next-bill-value euro">&euro;0.00</div>
+                                    <div class="next-bill-value tax-note hidden"></div>
                                     <div class="next-bill-message">
                                         <div class="first-message">
                                             <span>[$bsn_nb_msg]</span>
                                         </div>
-                                        <div class="second-message no-tax">
+                                        <div class="second-message">
                                             <span>[$18770]</span>
                                         </div>
-                                        <div class="second-message inc-tax hidden">
-                                            <span>[$est_price_tma]</span>
-                                        </div>
                                     </div>
-                                    <button class="mega-button large invoices-button js-dashboard-invoices-button hidden">
-                                        <span>[$19282]</span>
-                                    </button>
                                 </div>
                             </div>
                         </div>
@@ -3804,6 +3799,15 @@
                                         <span>[$sub_cancellation_btn_label]</span>
                                     </button>
                                 </div>
+                                <div class="settings-sub-section sub-container payment-failed-container hidden">
+                                    <div class="mega-component banner inline warning">
+                                        <i class="banner left-icon icon-size-24 sprite-fm-mono icon-alert-circle-thin-outline"></i>
+                                        <div class="content-box">
+                                            <span class="banner title-text">[$25049]</span>
+                                            <span class="banner message-text"></span>
+                                        </div>
+                                    </div>
+                                </div>
                                 <div class="settings-sub-section justify-end">
                                     <button class="mega-button right btn-achievements">
                                         <span>[$16117]</span>
@@ -4591,6 +4595,16 @@
                                         <div class="slider numbers"><span>5</span></div>
                                         <div class="slider numbers"><span>6</span></div>
                                     </div>
+                                </div>
+                            </div>
+                            <div id="acc_dls_folder" class="settings-sub-section hidden">
+                                <div class="subtitle-txt">[$dls_folder_label]</div>
+                                <div class="download-folder full-sized content-txt">
+                                    <button class="mega-button positive">
+                                        <span>[$dls_folder_browse]</span>
+                                    </button>
+                                    &nbsp;
+                                    <span class="dln subtitle-txt">[$dls_folder_none]</span>
                                 </div>
                             </div>
                         </div>

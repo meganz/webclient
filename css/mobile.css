@@ -9608,6 +9608,9 @@ code, c {
 .mobile .main-mid-pad.bus-repay .revert-to-free-btn.small-view-btn {
     display: block;
 }
+.mobile .main-mid-pad.bus-repay .revert-to-free-info.small-view-btn {
+    display: block;
+}
 .card-container.bus-repay .account-info-icon {
     --icon-size: 24px;
     --mask-color: var(--text-color-high);
@@ -9620,6 +9623,9 @@ code, c {
         display: none;
     }
     .mobile .main-mid-pad.bus-repay .revert-to-free-btn.small-view-btn {
+        display: none;
+    }
+    .mobile .main-mid-pad.bus-repay .revert-to-free-info.small-view-btn {
         display: none;
     }
 }

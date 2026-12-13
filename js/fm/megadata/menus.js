@@ -105,7 +105,9 @@ MegaData.prototype.menuItems = async function menuItems(evt, isTree) {
     const selNode = M.getNodeByHandle($.selected[0]);
     const sourceRoot = M.getSelectedSourceRoot(isSearch, isTree);
     let restrictedFolders = false;
-    const isInShare = M.currentrootid === 'shares' || M.onDeviceCenter && !!sharer(selNode.h);
+    const isInShare = M.currentrootid === 'shares' ||
+        M.onDeviceCenter && !!sharer(selNode.h) ||
+        $.selected.some(h => M.getNodeRoot(h) === 'shares');
 
     if (selNode && selNode.su && !M.getNodeByHandle(selNode.p)) {
         items['.leaveshare-item'] = 1;
@@ -172,7 +174,8 @@ MegaData.prototype.menuItems = async function menuItems(evt, isTree) {
             }
 
             // This is just to make sure the source root is on the cloud drive
-            if (mega.rewind && mega.rewind.enabled && sourceRoot === M.RootID
+            if (mega.rewind && mega.rewind.enabled
+                && (sourceRoot === M.RootID || M.getNodeRoot(selNode.h) === M.RootID)
                 && !M.onDeviceCenter
                 && !folderlink
             ) {
@@ -920,6 +923,15 @@ MegaData.prototype.contextMenuUI = function contextMenuUI(e, ll, items, forcedSe
         finalItems = ['.open-in-location'];
         onIdle(showContextMenu);
     }
+    // Versions list. The items depend on the version the menu was opened on, which is not
+    // part of the file grid selection, hence it is resolved from the forced selection.
+    else if (ll === 11) {
+        finalItems = fileversioning.menuItems(forcedSelection && forcedSelection[0]);
+
+        if (!finalItems.length) {
+            return false;
+        }
+    }
     else if (ll) {// Click on item
         let id;
         let currNodeClass;
@@ -956,10 +968,12 @@ MegaData.prototype.contextMenuUI = function contextMenuUI(e, ll, items, forcedSe
             }
         }
 
-        // In case that id belongs to devices tree
-        if (currNodeClass && currNodeClass.contains('device-item')) {
+        // In case that id belongs to a device
+        if (M.dcd[id] || currNodeClass && currNodeClass.contains('device-item')) {
             finalItems = mega.devices.ui.contextMenu();
-            const idx = currNodeClass.contains('fm-header-context') ? finalItems.indexOf('.open-item') : -1;
+            const idx = currNodeClass && currNodeClass.contains('fm-header-context')
+                ? finalItems.indexOf('.open-item')
+                : -1;
             if (idx > -1) {
                 finalItems.splice(idx, 1);
             }
@@ -977,7 +991,10 @@ MegaData.prototype.contextMenuUI = function contextMenuUI(e, ll, items, forcedSe
                         finalItems.push('.zipdownload-item', '.download-standart-item');
                     }
                     if (pfcol) {
-                        finalItems.push('.play-slideshow');
+                        const album = mega.gallery.albums.store[mega.gallery.getAlbumIdFromPath()];
+                        if (album && mega.gallery.nodesAllowSlideshow(album.nodes)) {
+                            finalItems.push('.play-slideshow');
+                        }
                     }
                 }
             }
@@ -1074,14 +1091,6 @@ MegaData.prototype.contextMenuUI = function contextMenuUI(e, ll, items, forcedSe
                         }
                         else {
                             items['.properties-item'] = 1;
-                        }
-                    }
-                    else if (items['.rewind-item']) {
-                        // We know the rewind-item is already active and passed the check
-                        // We need to check the 2nd time if the source of event is on right location
-                        const fromCloudDriveTree = $currentTarget.closest('.js-myfile-tree-panel').length;
-                        if (!fromCloudDriveTree && M.currentrootid !== M.RootID) {
-                            delete items['.rewind-item'];
                         }
                     }
 
@@ -1205,7 +1214,7 @@ MegaData.prototype.adjustContextMenuPosition = function(ev, menuNode) {
             }
         }
         delegate.classList.add('ctx-source', 'active');
-        const icoPos = getHtmlElemPos(delegate);
+        const icoPos = ev.useClientRect ? delegate.getBoundingClientRect() : getHtmlElemPos(delegate);
         mPos = M.reCalcMenuPosition(menuNode, icoPos.x, icoPos.y, ico);
     }
     else {

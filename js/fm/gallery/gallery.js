@@ -3,13 +3,13 @@ class GalleryNodeBlock {
         this.node = node;
         this.el = document.createElement('a');
 
-        this.el.className = `data-block-view content-visibility-auto
+        this.el.className = `data-block-view
             ${mega.sensitives.isSensitive(node) ? ' is-sensitive' : ''}`;
         this.el.id = node.h;
 
         if (mode === 'a') {
             const checkmark = document.createElement('i');
-            checkmark.className = 'sprite-fm-mono icon-check';
+            checkmark.className = 'sprite-fm-mono icon-check selected';
             this.el.appendChild(checkmark);
         }
 
@@ -26,10 +26,6 @@ class GalleryNodeBlock {
     setThumb(dataUrl) {
         this.spanEl.classList.add('thumb');
         this.thumb.src = dataUrl;
-
-        if (this.el.nextSibling && this.el.nextSibling.classList.contains('gallery-block-bg-wrap')) {
-            this.el.nextSibling.querySelector('img').src = dataUrl;
-        }
 
         mega.gallery.unsetShimmering(this.el);
 
@@ -83,8 +79,8 @@ class GalleryNodeBlock {
             this.spanEl.appendChild(div);
 
             const playIcon = document.createElement('i');
-            playIcon.className = 'video-thumb-play sprite-fm-mono icon-play-circle';
-            this.spanEl.appendChild(playIcon);
+            playIcon.className = 'sprite-fm-mono icon-play-small-regular-outline';
+            div.appendChild(playIcon);
 
             const spanTime = document.createElement('span');
             spanTime.textContent = secondsToTimeShort(MediaAttribute(this.node).data.playtime);
@@ -96,10 +92,19 @@ class GalleryNodeBlock {
 
         this.isFav = !!this.node.fav;
 
-        if (mode === 'm' || mode === 'y') {
-            const ts = Math.floor(M.getNodeMediaTs(this.node) / 1000);
-            this.el.dataset.ts = ts;
-            this.el.dataset.date = GalleryNodeBlock.getTimeString(ts, mode === 'y' ? 14 : 15);
+        if (mode === 'm') {
+            const ts = mega.gallery.sortmode.n === 'mtime' ? this.node.mtime || this.node.ts :
+                Math.floor(M.getNodeMediaTs(this.node) / 1000);
+
+            this.el.dataset.date = GalleryNodeBlock.getTimeString(ts, 15);
+        }
+        else if (mode === 'a') {
+            mCreateElement('button', {
+                'class': 'mega-component context-btn open-context-menu text-icon nav-elem icon-only simpletip',
+                'data-simpletip': l.more_actions
+            }, [
+                mCreateElement('i', {'class': 'sprite-fm-mono icon-more-vertical-thin-outline left-icon icon-size-20'})
+            ], this.el);
         }
 
         this.isRendered = true;
@@ -107,9 +112,34 @@ class GalleryNodeBlock {
 }
 
 GalleryNodeBlock.dateKeyCache = Object.create(null);
-GalleryNodeBlock.maxGroupChunkSize = 60; // Max number of nodes per chunk
+GalleryNodeBlock.maxGroupChunkSize = 120; // Max number of nodes per chunk
+
+// [min, max] cell width per zoom level, most zoomed in first
+GalleryNodeBlock.cellSizes = [[290, 400], [225, 290], [185, 225], [140, 185]];
 GalleryNodeBlock.thumbCacheSize = 500; // Number of images per cache at any given point
 GalleryNodeBlock.allowsTransparent = { WEBP: 1, PNG: 1, GIF: 1 }; // Ideally, sync it with js/mega.js
+
+GalleryNodeBlock.getColumns = (zoom, width) => {
+    'use strict';
+
+    const chunk = GalleryNodeBlock.maxGroupChunkSize;
+    let columns = 0;
+
+    for (const [min, max] of GalleryNodeBlock.cellSizes.slice(0, zoom)) {
+
+        const prev = columns;
+        const off = c => Math.max(min - width / c, width / c - max, 0);
+
+        for (let i = prev + 1; i <= chunk; i++) {
+
+            if (chunk % i === 0 && (columns === prev || off(i) < off(columns))) {
+                columns = i;
+            }
+        }
+    }
+
+    return columns;
+};
 
 GalleryNodeBlock.revokeThumb = (h) => {
     'use strict';
@@ -147,8 +177,8 @@ class MegaGallery {
     constructor(id) {
         this.id = id || M.currentdirid;
         this.isDiscovery = !!id;
-        this.groups = {y: {}, m: {}, d: {}, a: {}};
-        this.scrollPosCache = {y: 0, m: 0, d: 0, a: 0};
+        this.groups = {y: {}, m: {}, a: {}};
+        this.scrollPosCache = {y: 0, m: 0, a: 0};
         this.lastAddedKeys = {};
         this.galleryBlock = document.getElementById('gallery-view');
         this.contentRowTemplateNode = document.getElementById('gallery-cr-template');
@@ -156,7 +186,6 @@ class MegaGallery {
         this.type = mega.gallery.sections[id] ? 'basic' : 'discovery';
         this.shouldProcessScroll = true;
         this.inPreview = false;
-        this.maxItems = {1: 3, 2: 5, 3: 10, 4: 15};
 
         this.clearRenderCache();
         this.setObserver();
@@ -194,6 +223,13 @@ class MegaGallery {
 
     dropDynamicList() {
         if (this.dynamicList) {
+            if (this.rail) {
+
+                $(this.dynamicList.listContainer).off('scroll.galleryRail');
+                this.rail.destroy();
+                delete this.rail;
+            }
+
             this.dynamicList.destroy();
             this.dynamicList = false;
         }
@@ -231,7 +267,7 @@ class MegaGallery {
 
     setMode(type, pushHistory, changeLastSelection = false) {
 
-        if (type !== 'a' && type !== 'y' && type !== 'm' && type !== 'd') {
+        if (type !== 'a' && type !== 'y' && type !== 'm') {
 
             console.error('MegaGallery: Entered mode is not valid, fallback to type `a`');
 
@@ -243,7 +279,7 @@ class MegaGallery {
         }
 
         this.mode = type;
-        this.galleryBlock.classList.remove('gallery-type-a', 'gallery-type-y', 'gallery-type-m', 'gallery-type-d');
+        this.galleryBlock.classList.remove('gallery-type-a', 'gallery-type-y', 'gallery-type-m');
         this.galleryBlock.classList.add(`gallery-type-${type}`);
 
         if (changeLastSelection) {
@@ -257,8 +293,7 @@ class MegaGallery {
             delete this.zoom;
         }
 
-        $('.gallery-tab-lnk', '#media-section-right-controls .gallery-section-tabs').removeClass('selected');
-        $(`.gallery-tab-lnk-${this.mode}`, '#media-section-right-controls .gallery-section-tabs').addClass('selected');
+        mega.gallery.periodControl.selectTab(type);
 
         this.dropDynamicList();
 
@@ -321,8 +356,8 @@ class MegaGallery {
 
         this.galleryBlock.classList.add(`zoom-${type}`);
 
-        const zoomInBtn = this.galleryBlock.querySelector('.zoom-in');
-        const zoomOutBtn = this.galleryBlock.querySelector('.zoom-out');
+        const zoomInBtn = mega.ui.secondaryNav.domNode.querySelector('.zoom-in');
+        const zoomOutBtn = mega.ui.secondaryNav.domNode.querySelector('.zoom-out');
 
         zoomInBtn.classList.remove('disabled');
         zoomOutBtn.classList.remove('disabled');
@@ -339,19 +374,18 @@ class MegaGallery {
         const res = this.getGroup(n);
 
         this.setYearGroup(res[1], n.h);
-        this.setMonthGroup(res[2], res[3]);
-        this.setDayGroup(res[3], n.h);
-        this.setAllGroup(res[2], n.h);
+        this.setAllGroup(res[3], n.h);
 
         return res;
     }
 
     getGroup(n) {
-        const timestamp = Math.floor(M.getNodeMediaTs(n) / 1000);
+        const {n: sortBy, d} = mega.gallery.sortmode;
+        const timestamp = sortBy === 'mtime' ? n.mtime || n.ts : Math.floor(M.getNodeMediaTs(n) / 1000);
         const last = this.dayGroup;
 
         if (last !== undefined && timestamp >= last[3] && timestamp < last[0]) {
-            return [timestamp, last[1], last[2], last[3]];
+            return [timestamp, last[1] * -d, last[2] * -d, last[3] * -d];
         }
 
         const time = new Date(timestamp * 1000);
@@ -371,7 +405,7 @@ class MegaGallery {
 
         this.dayGroup = [next, year, month, day];
 
-        return [timestamp, year, month, day];
+        return [timestamp, year * -d, month * -d, day * -d];
     }
 
     setYearGroup(key, h) {
@@ -384,195 +418,120 @@ class MegaGallery {
         }
     }
 
-    // For mega dynamic list, every 2 years should be merged as 1 group.
+    // For mega dynamic list, every 4 years are merged as 1 group, a row.
     mergeYearGroup() {
-        const yearKeys = Object.keys(this.groups.y).sort((a, b) => a - b);
+        const yearKeys = Object.keys(this.groups.y).sort((a, b) => b - a);
         const newStructure = {};
 
-        for (let i = yearKeys.length - 1; i > -1; i -= 3) {
-            newStructure[yearKeys[i]] = {c: [this.groups.y[yearKeys[i]].c], n: [this.groups.y[yearKeys[i]].n[0]]};
+        for (let i = 0; i < yearKeys.length; i += 4) {
+            const ys = yearKeys.slice(i, i + 4);
 
-            if (this.groups.y[yearKeys[i - 1]]) {
-
-                newStructure[yearKeys[i]].sy = yearKeys[i - 1];
-                newStructure[yearKeys[i]].c.push(this.groups.y[yearKeys[i - 1]].c);
-                newStructure[yearKeys[i]].n.push(this.groups.y[yearKeys[i - 1]].n[0]);
-            }
-            if (this.groups.y[yearKeys[i - 2]]) {
-
-                newStructure[yearKeys[i]].sy = yearKeys[i - 2];
-                newStructure[yearKeys[i]].c.push(this.groups.y[yearKeys[i - 2]].c);
-                newStructure[yearKeys[i]].n.push(this.groups.y[yearKeys[i - 2]].n[0]);
-            }
+            newStructure[ys[0]] = {
+                ys,
+                c: ys.map(k => this.groups.y[k].c),
+                n: ys.map(k => this.groups.y[k].n[0])
+            };
         }
 
         this.groups.y = newStructure;
     }
 
     splitYearGroup() {
-
-        const yearGroups = Object.keys(this.groups.y).sort((a, b) => a - b);
+        const rowKeys = Object.keys(this.groups.y);
         const splitedYearGroup = {};
 
-        for (var i = yearGroups.length; i--;) {
+        for (let i = 0; i < rowKeys.length; i++) {
+            const {ys, c, n} = this.groups.y[rowKeys[i]];
 
-            splitedYearGroup[yearGroups[i]] = {
-                c: this.groups.y[yearGroups[i]].c[0],
-                n: [this.groups.y[yearGroups[i]].n[0]]
-            };
-
-            if (this.groups.y[yearGroups[i]].sy) {
-
-                splitedYearGroup[this.groups.y[yearGroups[i]].sy] = {
-                    c: this.groups.y[yearGroups[i]].c[1],
-                    n: [this.groups.y[yearGroups[i]].n[1]]
-                };
+            for (let j = 0; j < ys.length; j++) {
+                splitedYearGroup[ys[j]] = {c: c[j], n: [n[j]]};
             }
         }
 
         this.groups.y = splitedYearGroup;
     }
 
-    addToYearGroup(n, ts) {
-        const sts = `${ts}`;
+    rebuildYearRows(rowKeys) {
 
-        const group = this.groups.y[ts];
+        this.mergeYearGroup();
 
-        // This is existing year in view, nice.
-        if (group) {
-            group.c[0]++;
-            const h0 = group.n[0];
-
-            let timeDiff = this.nodes[n.h] - this.nodes[h0];
-
-            // Falling back to names sorting, if times are the same
-            if (!timeDiff) {
-                const sortedArr = [n, mega.gallery.getNodeCache(h0)];
-                sortedArr.sort(this.sortByMtime.bind(this));
-
-                if (sortedArr[0].h !== h0) {
-                    timeDiff = 1;
-                }
-            }
-
-            if (timeDiff > 0) {
-                group.n[0] = n.h;
-
-                this.clearRenderCache(`y${ts}`);
-
-                if (this.mode === 'y' && this.dynamicList) {
-                    this.throttledListChange(sts);
-                }
-            }
+        if (this.onpage && this.mode === 'y') {
+            this.resetAndRender();
         }
         else {
-            // This is secondary year of existing year in the view, good.
-            const groupKeys = Object.keys(this.groups.y);
-
-            for (var i = groupKeys.length; i--;) {
-                const stsGroup = this.groups.y[groupKeys[i]];
-
-                if (stsGroup.sy === sts) {
-                    stsGroup.c[1]++;
-
-                    const h1 = stsGroup.n[1];
-                    let timeDiff = this.nodes[n.h] - this.nodes[h1];
-
-                    if (!timeDiff) {
-                        const sortedArr = [n, mega.gallery.getNodeCache(h1)];
-                        sortedArr.sort(this.sortByMtime.bind(this));
-
-                        if (sortedArr[0].h !== stsGroup.n[0]) {
-                            timeDiff = 1;
-                        }
-                    }
-
-                    if (timeDiff > 0) {
-                        stsGroup.n[1] = n.h;
-
-                        this.clearRenderCache(`y${groupKeys[i]}`);
-
-                        if (this.dynamicList && this.mode === 'y') {
-                            this.throttledListChange(`${groupKeys[i]}`);
-                        }
-                    }
-
-                    return;
-                }
-            }
-
-            // Damn this is new year we need to build whole year view again as it requires to push year after this
-            this.splitYearGroup();
-            this.setYearGroup(ts, n.h);
-            this.mergeYearGroup();
-
-            if (this.onpage && this.mode === 'y') {
-                this.resetAndRender();
-            }
-            else {
-                for (let i = 0; i < groupKeys.length; i++) {
-                    this.clearRenderCache(`y${groupKeys[i]}`);
-                }
+            for (let i = 0; i < rowKeys.length; i++) {
+                this.clearRenderCache(`y${rowKeys[i]}`);
             }
         }
     }
 
+    addToYearGroup(n, ts) {
+        const sts = `${ts}`;
+        const rowKeys = Object.keys(this.groups.y);
+
+        for (let i = rowKeys.length; i--;) {
+            const row = this.groups.y[rowKeys[i]];
+            const idx = row.ys.indexOf(sts);
+
+            if (idx >= 0) {
+                row.c[idx]++;
+
+                if (this.sortByMtime(n, row.n[idx]) < 0) {
+                    row.n[idx] = n.h;
+                }
+
+                this.clearRenderCache(`y${rowKeys[i]}`);
+
+                if (this.dynamicList && this.mode === 'y') {
+                    this.throttledListChange(rowKeys[i]);
+                }
+
+                return;
+            }
+        }
+
+        this.splitYearGroup();
+        this.setYearGroup(ts, n.h);
+        this.rebuildYearRows(rowKeys);
+    }
+
     removeFromYearGroup(h, ts) {
         const sts = `${ts}`;
-        let removeGroup = false;
+        const rowKeys = Object.keys(this.groups.y);
 
-        // This is existing year in view, nice.
-        if (this.groups.y[ts]) {
+        for (let i = rowKeys.length; i--;) {
+            const row = this.groups.y[rowKeys[i]];
+            const idx = row.ys.indexOf(sts);
 
-            if (--this.groups.y[ts].c[0] === 0) {
-                removeGroup = true;
-            }
-            else if (h === this.groups.y[ts].n[0]) {
-                this.groups.y[ts].n[0] = this.findYearCover(ts);
+            if (idx >= 0) {
 
-                this.clearRenderCache(`y${ts}`);
-                this.throttledListChange(sts);
-            }
-        }
-        else {
-
-            // This is probably secondary year of existing year in the view, let's check.
-            const yearGroups = Object.keys(this.groups.y);
-
-            for (var i = yearGroups.length; i--;) {
-
-                if (parseInt(this.groups.y[yearGroups[i]].sy) === ts && --this.groups.y[yearGroups[i]].c[1] === 0) {
-                    removeGroup = true;
-                    break;
+                if (--row.c[idx] === 0) {
+                    this.splitYearGroup();
+                    delete this.groups.y[sts];
+                    this.rebuildYearRows(rowKeys);
                 }
-                else if (h === this.groups.y[yearGroups[i]].n[1]) {
-                    this.groups.y[yearGroups[i]].n[1] = this.findYearCover(ts);
-                    this.clearRenderCache(`y${yearGroups[i]}`);
-                    this.throttledListChange(yearGroups[i]);
+                else {
+                    if (h === row.n[idx]) {
+                        row.n[idx] = this.findYearCover(ts);
+                    }
+
+                    this.clearRenderCache(`y${rowKeys[i]}`);
+                    this.throttledListChange(rowKeys[i]);
                 }
-            }
-        }
 
-        // Damn this is delete an year from view we need to build year view again.
-        if (removeGroup) {
-            this.splitYearGroup();
-            delete this.groups.y[ts];
-            this.mergeYearGroup();
-
-            if (this.onpage) {
-                this.resetAndRender();
+                return;
             }
         }
     }
 
     findYearCover(ts) {
         const keys = Object.keys(this.groups.a);
-        const {start, end} = calculateCalendar('y', ts);
-        let m = 0;
+        const {start, end} = calculateCalendar('y', Math.abs(ts));
+        let m = -Infinity;
         let s = "";
         for (const k of keys) {
             const f = parseFloat(k);
-            const n = Math.round(f);
+            const n = Math.abs(Math.round(f));
             if (start <= n && n <= end && f > m) {
                 m = f;
                 s = k;
@@ -587,375 +546,181 @@ class MegaGallery {
 
     }
 
-    rebuildDayGroup(ts) {
-        delete this.groups.d[ts];
-        delete this.groups.d[ts - 0.5];
-        this.clearRenderCache(`d${ts}`);
-        this.clearRenderCache(`d${ts - 0.5}`);
-
-        const {start, end} = calculateCalendar('d', ts);
-        const keys = Object.keys(this.nodes);
-        for (const h of keys) {
-
-            const timestamp = this.nodes[h];
-
-            if (start <= timestamp && timestamp <= end && mega.gallery.getNodeCache(h)) {
-                this.setDayGroup(this.getGroup({h, mtime: timestamp})[3], h);
-            }
-        }
-    }
-
-    rebuildMonthGroup(ts) {
-        delete this.groups.m[ts];
-        const {start, end} = calculateCalendar('m', ts);
-        const keys = Object.keys(this.nodes);
-        for (const h of keys) {
-
-            const timestamp = this.nodes[h];
-
-            if (start <= timestamp && timestamp <= end && mega.gallery.getNodeCache(h)) {
-                this.setMonthGroup(ts, this.getGroup({h, mtime: timestamp})[3]);
-            }
-        }
-        this.filterOneMonthGroup(ts);
-    }
-
-    setMonthGroup(key, dayTs) {
-
-        this.groups.m[key] = this.groups.m[key] ||
-            {
-                l: GalleryNodeBlock.getTimeString(key, 3),
-                ml: GalleryNodeBlock.getTimeString(key, 13),
-                c: 0,
-                n: [],
-                dts: {},
-                ldts: 0
-            };
-        this.groups.m[key].c++;
-        this.groups.m[key].dts[dayTs] = 1;
-        this.groups.m[key].ldts = Math.max(this.groups.m[key].ldts, dayTs);
-    }
-
-    filterOneMonthGroup(ts) {
-        const dayKeys = Object.keys(this.groups.m[ts].dts);
-
-        dayKeys.sort((a, b) => b - a);
-
-        this.groups.m[ts].n = dayKeys.slice(0, 4).map(k => this.groups.d[k].n[0]);
-        this.groups.m[ts].dts = {};
-    }
-
     filterMonthGroup() {
-        const monthKeys = Object.keys(this.groups.m).sort((a, b) => b - a);
-        let triEvenCount = 0;
+        const keys = Object.keys(this.groups.a).sort((a, b) => b - a);
+        const months = [];
+        let month = null;
 
-        for (let i = 0; i < monthKeys.length; i++) {
-            const dayKeys = Object.keys(this.groups.m[monthKeys[i]].dts);
+        for (const k of keys) {
+            const day = Math.ceil(k);
+            const date = new Date(Math.abs(day) * 1000);
+            const key = new Date(date.getFullYear(), date.getMonth()) / 1000 * Math.sign(day);
 
-            dayKeys.sort((a, b) => b - a);
-
-            const max = i % 3 === 2 ? 4 : 3;
-
-            this.groups.m[monthKeys[i]].n = dayKeys.slice(0, 4).map(k => this.groups.d[k].n[0]);
-            this.groups.m[monthKeys[i]].max = max;
-
-            const count = Math.min(max, this.groups.m[monthKeys[i]].n.length);
-
-            if (count === 3) {
-                this.groups.m[monthKeys[i]].r = triEvenCount++ % 2 === 1;
-            }
-            else if (count === 1 && this.groups.d[dayKeys[0]].n.length > 1) {
-                this.groups.m[monthKeys[i]].extn = this.groups.d[dayKeys[0]].n[1];
+            if (!month || month.k !== key) {
+                month = {k: key, l: GalleryNodeBlock.getTimeString(Math.abs(key), 3), c: 0, d: []};
+                months.push(month);
             }
 
-            this.groups.m[monthKeys[i]].dts = {};
-        }
-    }
+            month.c += this.groups.a[k].n.length;
 
-    updateMonthMaxAndOrder() {
-        const monthKeys = Object.keys(this.groups.m).sort((a, b) => b - a);
-        let triEvenCount = 0;
-
-        for (let i = 0; i < monthKeys.length; i++) {
-
-            const max = i % 3 === 2 ? 4 : 3;
-
-            this.groups.m[monthKeys[i]].max = max;
-
-            delete this.groups.m[monthKeys[i]].r;
-
-            const count = Math.min(max, this.groups.m[monthKeys[i]].n.length);
-
-            if (count === 3) {
-                this.groups.m[monthKeys[i]].r = triEvenCount++ % 2 === 1;
+            if (day === +k) {
+                month.d.push(this.groups.a[k].n);
             }
         }
-    }
 
-    // This function is rely on result from day group processing.
-    // Therefore, day group has to be processed before execute this function.
-    addToMonthGroup(n, ts, dts) {
-        const group = this.groups.m[ts];
-        const sts = `${ts}`;
+        for (const m of months) {
+            const days = m.d.slice(0, 5);
+            const slots = Math.min(5, days.reduce((sum, n) => sum + n.length, 0));
+            const tiles = [];
 
-        // This is a node for existing group
-        if (group) {
-            const compareGroup = clone(group);
-
-            group.c++;
-
-            let sameDayNode = false;
-            let sameDayNodeIndex;
-
-            for (var i = 0; i < group.n.length; i++) {
-
-                if (calculateCalendar('d', this.nodes[group.n[i]]).start === dts) {
-                    sameDayNode = group.n[i];
-                    sameDayNodeIndex = i;
-                    break;
-                }
-            }
-
-            if (sameDayNode) {
-                let timeDiff = this.nodes[n.h] > this.nodes[sameDayNode];
-
-                if (!timeDiff) {
-                    const sortedArr = [n, mega.gallery.getNodeCache(sameDayNode)];
-
-                    sortedArr.sort(this.sortByMtime.bind(this));
-
-                    if (sortedArr[0].h !== group.n[0]) {
-                        timeDiff = 1;
+            for (let k = 0; tiles.length < slots; k++) {
+                for (let i = 0; i < days.length && tiles.length < slots; i++) {
+                    if (days[i][k]) {
+                        tiles.push([i, k, days[i][k]]);
                     }
                 }
-
-                if (timeDiff > 0) {
-                    group.n.splice(sameDayNodeIndex, 1, n.h);
-                }
-
-                // This is only one day month
-                if (group.n.length === 1 && this.groups.d[dts].n.length > 1) {
-                    this.groups.d[dts].n.sort((a, b) => this.nodes[b] - this.nodes[a]);
-                    group.extn = this.groups.d[dts].n[1];
-                }
-            }
-            else {
-                delete group.extn;
-
-                group.n.push(n.h);
-                group.n.sort((a, b) => this.nodes[b] - this.nodes[a]);
-                group.n = group.n.slice(0, 4);
             }
 
-            this.clearRenderCache(`m${ts}`);
-            this.updateMonthMaxAndOrder();
+            tiles.sort((a, b) => a[0] - b[0] || a[1] - b[1]);
 
-            if (this.dynamicList && this.mode === 'm' && (group.extn !== compareGroup.extn ||
-                !group.n.every(h => compareGroup.n.includes(h)))) {
-                this.throttledListChange(sts);
-            }
+            m.n = tiles.map(t => t[2]);
+            m.x = tiles.map(t => t[1] > 0);
+            m.rest = m.d.length - days.length;
         }
-        // This is a node for new group
-        else {
-            this.groups.m[ts] = {
-                c: 1,
-                dts: {},
-                l: GalleryNodeBlock.getTimeString(ts, 3),
-                ldts: dts,
-                ml: GalleryNodeBlock.getTimeString(ts, 13),
-                n: [n.h]
-            };
 
-            this.updateMonthMaxAndOrder();
+        this.groups.m = Object.create(null);
 
-            if (this.dynamicList && this.mode === 'm') {
-
-                const mts = Object.keys(this.groups.m);
-
-                mts.sort((a, b) => b - a);
-
-                this.dynamicList.insert(mts[mts.indexOf(sts) - 1], sts, this.onpage);
-            }
+        for (const ms of this.packMonthRows(months)) {
+            this.groups.m[ms[0].k] = {ms, n: ms.flatMap(m => m.n)};
         }
     }
 
-    // This function is rely on result from day group processing.
-    // Therefore, day group has to be processed before execute this function.
-    removeFromMonthGroup(h, ts, dts) {
+    packMonthRows(months) {
 
-        let group = this.groups.m[ts];
+        const layouts = [[], [], ['m2a', 'm2b'], ['m3a', 'm3b'], ['m4a', 'm4b', 'm4c'], ['m5a', 'm5b', 'm5c']];
+        const parts = {2: {2: 'p2-2', 3: 'p2-3', 4: 'p2-4'}, 3: {2: 'p3-2', 3: 'p3-3', 4: 'p3-4'}};
+        const bigs = {4: 'b4', 5: 'b5'};
+        const widths = {2: 'w2', 3: 'w3', 4: 'w4', 6: 'w6'};
+        const need = [0, 2, 3, 3];
+        const rows = [];
+        let run = [];
+        let last = null;
+        let solo = 0;
 
-        if (!group) {
-            return;
-        }
+        const _place = (m, w) => {
+            const n = m.n.length;
+            const layout = n < 2 ? 'p1' : w > 5 ? layouts[n][solo++ % layouts[n].length] :
+                n > 3 ? bigs[n] : parts[n][w];
 
-        const compareGroup = clone(group);
-        const sts = `${ts}`;
+            return Object.assign(m, {cls: `${widths[w]} ${layout}`});
+        };
+        const _lone = () => run.length === 1 && run[0].n.length === 1;
+        const _row = (ms, tail) => {
+            rows.push(ms);
+            last = tail;
+            run = [];
+        };
+        const _shared = (ms, tight) => {
+            const w = ms.map(m => tight ? 2 : need[m.n.length]);
+            const order = ms.map((m, i) => i).sort((a, b) => ms[b].n.length - ms[a].n.length);
 
-        const _setExtraNode = dts => {
+            for (let spare = 6 - w.reduce((sum, v) => sum + v, 0), k = 0; spare > 0; spare--, k++) {
+                w[order[k % order.length]]++;
+            }
 
-            if (this.groups.d[dts] && this.groups.d[dts].n.length > 1) {
-
-                group.extn = this.groups.d[dts].n[1];
-                return group.extn;
+            _row(ms.map((m, i) => _place(m, w[i])), {run: ms});
+        };
+        const _flush = () => {
+            if (run.length > 1) {
+                _shared(run);
+            }
+            else if (run.length) {
+                _row([_place(run[0], 6)], null);
             }
         };
 
-        group.c--;
-
-        // The node was last node for the group lets delete whole group
-        if (group.c === 0) {
-
-            delete this.groups.m[ts];
-
-            this.updateMonthMaxAndOrder();
-            this.clearRenderCache(`m${ts}`);
-
-            if (this.mode === 'm' && this.dynamicList) {
-                this.dynamicList.remove(sts, this.onpage);
+        for (const m of months) {
+            if (m.n.length > 3 && _lone()) {
+                _row([_place(run[0], 2), _place(m, 4)], null);
             }
-
-        }
-        // The node is extra node for single day month block, lets remove extra node or update it.
-        else if (group.extn === h) {
-
-            if (!_setExtraNode(dts)) {
-                delete group.extn;
-            }
-            this.clearRenderCache(`m${ts}`);
-            this.throttledListChange(sts);
-        }
-        else {
-
-            this.rebuildMonthGroup(ts);
-            this.updateMonthMaxAndOrder();
-
-            group = this.groups.m[ts];
-
-            if (group.n.length === 1) {
-                _setExtraNode(calculateCalendar('d', this.nodes[group.n[0]]).start);
-            }
-
-            if (group.extn !== compareGroup.extn ||
-                !compareGroup.n.every(h => group.n.includes(h))) {
-                this.clearRenderCache(`m${ts}`);
-                this.throttledListChange(sts);
-            }
-        }
-    }
-
-    setDayGroup(key, h) {
-
-        this.groups.d[key] = this.groups.d[key] || {l: GalleryNodeBlock.getTimeString(key, 2), c: 0, n: []};
-        this.groups.d[key].c++;
-
-        if (this.groups.d[key].c <= 5) {
-            this.groups.d[key].n.push(h);
-            this.groups.d[key].n.sort(this.sortByMtime.bind(this));
-
-            if (this.groups.d[key].n.length === 5) {
-                const itemsToMove = this.groups.d[key].n.splice(2, 3);
-                this.groups.d[key - 0.5] = {l: '', c: 0, mc: 0,  n: [...itemsToMove]};
-            }
-        }
-        else {
-            this.groups.d[key - 0.5].mc++;
-        }
-    }
-
-    addToDayGroup(n, ts) {
-
-        // If the day block has more than 4 items, we do not need to update layout but possibly just change nodes list
-        if (this.groups.d[ts] && this.groups.d[ts].c > 4) {
-
-            const dayGroup1 = this.groups.d[ts];
-            const dayGroup2 = this.groups.d[ts - 0.5];
-
-            dayGroup1.c++;
-            dayGroup2.mc++;
-
-            const nodeGroup = [...dayGroup1.n, ...dayGroup2.n];
-            const compareGroup = new Set([...dayGroup1.n, ...dayGroup2.n]);
-
-            nodeGroup.push(n.h);
-            nodeGroup.sort(this.sortByMtime.bind(this));
-            nodeGroup.pop();
-
-            // Ends up same group we do not need to update anything
-            if (nodeGroup.every(node => compareGroup.has(node))) {
-                return;
-            }
-
-            dayGroup1.n = nodeGroup.splice(0, 2);
-            dayGroup2.n = nodeGroup;
-        }
-        // If the day block has less than 5 just run normal setDayGroup to update existing layout.
-        else {
-            this.setDayGroup(ts, n.h);
-        }
-
-        if (this.dynamicList && this.mode === 'd') {
-            const sts1 = `${ts}`;
-            const sts2 = `${ts - 0.5}`;
-
-            if (this.groups.d[ts].c === 1) {
-
-                const keys = Object.keys(this.groups.d).sort((a, b) => b - a);
-
-                this.dynamicList.insert(keys[keys.indexOf(sts1) - 1], sts1, this.onpage);
-            }
-            else if (this.groups.d[ts].c === 5) {
-
-                this.clearRenderCache(`d${ts - 0.5}`);
-                this.clearRenderCache(`d${ts}`);
-
-                this.throttledListChange(sts1);
-                this.dynamicList.insert(sts1, sts2, this.onpage);
-            }
-            else if (this.groups.d[ts].c > 5) {
-
-                this.clearRenderCache(`d${ts - 0.5}`);
-                this.clearRenderCache(`d${ts}`);
-
-                this.throttledListChange(sts1);
-                this.throttledListChange(sts2);
+            else if (m.n.length > 3) {
+                _flush();
+                _row([_place(m, 6)], {big: m});
             }
             else {
-                this.clearRenderCache(`d${ts}`);
-                this.throttledListChange(sts1);
+                if (run.reduce((sum, x) => sum + need[x.n.length], 0) + need[m.n.length] > 6) {
+                    _flush();
+                }
+
+                run.push(m);
             }
         }
-        else {
-            this.clearRenderCache(`d${ts}`);
+
+        if (_lone() && last && last.big) {
+            rows.pop();
+            _row([_place(last.big, 4), _place(run[0], 2)], null);
         }
+        else if (_lone() && last && last.run.length < 3) {
+            last.run.push(run[0]);
+            rows.pop();
+            _shared(last.run, true);
+        }
+
+        _flush();
+
+        return rows;
     }
 
-    removeFromDayGroup(h, ts) {
-        const stsArr = [`${ts}`, `${ts - 0.5}`]; // sts keys of groups to remove
+    rebuildMonthRows() {
 
-        this.rebuildDayGroup(ts);
+        delay(`gallery.months-${this.id}`, () => {
+            const rows = this.groups.m;
+            const fields = ['l', 'c', 'rest', 'cls', 'n', 'x'];
 
-        for (let i = 0; i < stsArr.length; i++) {
-            const sts = stsArr[i];
+            this.filterMonthGroup();
 
-            if (this.groups.d[sts]) {
-                this.throttledListChange(sts);
+            const keys = Object.keys(this.groups.m);
+
+            if (`${keys}` === `${Object.keys(rows)}`) {
+
+                for (const key of keys) {
+
+                    if (JSON.stringify(rows[key].ms, fields) !== JSON.stringify(this.groups.m[key].ms, fields)) {
+
+                        this.clearRenderCache(`m${key}`);
+                        this.throttledListChange(key);
+                    }
+                }
             }
-            else if (this.mode === 'd' && this.dynamicList && this.dynamicList.items.includes(sts)) {
-                this.dynamicList.remove(sts, this.onpage);
+            else if (this.onpage && this.mode === 'm') {
+                this.resetAndRender();
             }
-        }
+            else {
+                for (const key of Object.keys(this.renderCache)) {
+
+                    if (key[0] === 'm') {
+                        this.clearRenderCache(key);
+                    }
+                }
+            }
+        }, 100);
     }
 
-    // lets Chunk block by 60 to optimise performance of dom rendering
+    // lets Chunk block by 120 to optimise performance of dom rendering
     setGroupChunk(ts) {
         let key = '';
         let timeLabel = '';
 
         if (!this.lastAddedKeys[ts]) {
+            const time = Math.abs(ts);
+            const today = new Date();
+            const days = Math.round((today.setHours(0, 0, 0, 0) / 1000 - time) / 86400);
+            const thisYear = new Date(time * 1000).getFullYear() === today.getFullYear();
+
             key = ts.toFixed(5);
             this.lastAddedKeys[ts] = key;
-            timeLabel = GalleryNodeBlock.getTimeString(ts, 3);
+            timeLabel = days === 0 || days === 1 ? l[days ? 1302 : 1301] :
+                GalleryNodeBlock.getTimeString(time, thisYear ? 24 : 4);
         }
         else if (this.groups.a[this.lastAddedKeys[ts]]
             && this.groups.a[this.lastAddedKeys[ts]].n.length >= GalleryNodeBlock.maxGroupChunkSize) {
@@ -996,7 +761,7 @@ class MegaGallery {
         const nodes = [];
         const groupKeys = Object.keys(this.groups.a);
 
-        groupKeys.sort().reverse();
+        groupKeys.sort((a, b) => b - a);
 
         for (let i = 0; i < groupKeys.length; i++) {
 
@@ -1008,7 +773,7 @@ class MegaGallery {
                 delete this.groups.a[groupKeys[i]];
                 this.clearRenderCache(`a${groupKeys[i]}`);
             }
-            else if (ceiledKey < ts) {
+            else if (ceiledKey - ts < 0) {
                 break;
             }
         }
@@ -1172,7 +937,7 @@ class MegaGallery {
                 }
                 // Else find suitable place to place new group.
                 else {
-                    after = items.find((item, i) => (items[i + 1] || 0) - leftover < 0);
+                    after = items.find((item, i) => (items[i + 1] || -Infinity) - leftover < 0);
                 }
 
                 this.dynamicList.insert(after, leftover, this.onpage);
@@ -1249,9 +1014,8 @@ class MegaGallery {
 
         // Do not change order, some function here is rely on result from another
         // This order should be keep this way in order to process data in order.
-        this.addToAllGroup(n, updatedGroup[2]);
-        this.addToDayGroup(n, updatedGroup[3]);
-        this.addToMonthGroup(n, updatedGroup[2], updatedGroup[3]);
+        this.addToAllGroup(n, updatedGroup[3]);
+        this.rebuildMonthRows();
         this.addToYearGroup(n, updatedGroup[1]);
 
         if (this.dynamicList && this.onpage) {
@@ -1276,9 +1040,8 @@ class MegaGallery {
 
         // Do not change order, some function here is rely on result from another
         // This order should be keep this way in order to process data in order.
-        this.removeFromAllGroup(n.h, updatedGroup[2]);
-        this.removeFromDayGroup(n.h, updatedGroup[3]);
-        this.removeFromMonthGroup(n.h, updatedGroup[2], updatedGroup[3]);
+        this.removeFromAllGroup(n.h, updatedGroup[3]);
+        this.rebuildMonthRows();
         this.removeFromYearGroup(n.h, updatedGroup[1]);
 
         if (this.dynamicList && M.currentCustomView.original === this.id) {
@@ -1292,6 +1055,9 @@ class MegaGallery {
             this.galleryBlock.classList.add('hidden');
 
             mega.gallery.showEmpty(M.currentdirid);
+        }
+        else if (this.rail) {
+            this.throttledResize();
         }
     }
 
@@ -1321,7 +1087,7 @@ class MegaGallery {
 
         for (let i = rcKeys.length; i--;) {
             if (rcKeys[i].startsWith(`y${group[1]}`) || rcKeys[i].startsWith(`m${group[2]}`) ||
-                rcKeys[i].startsWith(`d${group[3]}`) || rcKeys[i].startsWith(`a${group[2]}`)) {
+                rcKeys[i].startsWith(`a${group[3]}`)) {
 
                 const domNode = this.renderCache[rcKeys[i]].querySelector(`[id="${n.h}"]`);
 
@@ -1369,6 +1135,70 @@ class MegaGallery {
         });
 
         M.initShortcutsAndSelection(container);
+
+        if (this.mode === 'a') {
+
+            this.rail = new MegaScrubber({parentNode: this.galleryBlock, label: l.photos_timeline});
+
+            this.rail.on('change', (ev, key) => {
+
+                this.dynamicList.scrollToItem(key);
+                this.throttledOnScroll();
+            });
+
+            this.rail.on('wheel', ev => {
+
+                ev.preventDefault();
+                this.dynamicList.scrollToYPosition(this.dynamicList.getScrollTop() + ev.originalEvent.deltaY);
+            });
+
+            $(container).rebind('scroll.galleryRail', () => {
+
+                delay('gallery.rail-sync', () => {
+
+                    if (this.rail) {
+                        this.syncRail();
+                    }
+                }, 50);
+            });
+
+            this.updateRail();
+        }
+    }
+
+    updateRail() {
+
+        const keys = Object.keys(this.groups.a).sort((a, b) => b - a);
+        const entries = [];
+
+        for (let i = 0; i < keys.length; i++) {
+
+            const {l: label, c} = this.groups.a[keys[i]];
+
+            if (label) {
+                entries.push({key: keys[i], ts: Math.abs(parseFloat(keys[i])), c});
+            }
+        }
+
+        this.rail.entries = entries;
+        this.syncRail();
+    }
+
+    syncRail() {
+
+        const {listContainer: list, items, _offsets: offsets} = this.dynamicList;
+        let i = items.length - 1;
+
+        if (!list.scrollTop || list.scrollTop + list.clientHeight < list.scrollHeight - 1) {
+
+            i = 0;
+
+            while (i < items.length - 1 && offsets[items[i + 1]] <= list.scrollTop + 2) {
+                i++;
+            }
+        }
+
+        this.rail.active = Math.ceil(items[i]).toFixed(5);
     }
 
     render(keepMode) {
@@ -1395,6 +1225,7 @@ class MegaGallery {
 
         mega.ui.secondaryNav.domNode.classList.remove('albums-grid-header');
         mega.ui.secondaryNav.updateInfoChipsAndViews();
+        mega.ui.secondaryNav.updateSortOptions();
         mega.ui.secondaryNav.updateSmallNavButton(!M.isGalleryPage() && !M.isAlbumsPage());
 
         if (pfid && !M.v) {
@@ -1419,6 +1250,7 @@ class MegaGallery {
             this.dynamicList.scrollToYPosition(this.scrollPosCache[this.mode].a);
 
             galleryHeader.removeClass('hidden');
+            mega.gallery.periodControl.positionSlider();
         }
         else {
             onIdle(() => {
@@ -1432,9 +1264,9 @@ class MegaGallery {
         tryCatch(() => {
             rightSectionControls.toggleClass('invisible', !M.v.length &&
                 (this.id === 'photos' || this.id === 'images' || this.id === 'videos'));
-            galleryHeader.toggleClass('invisible', !M.v.length &&
-                mega.gallery.typeControl.getSelectedIndex() === -1 &&
-                mega.gallery.titleControl.getSelectedIndex() === 1 &&
+            galleryHeader.toggleClass('hidden', !M.v.length &&
+                mega.gallery.typeControl.getSelectedIndex() === 0 &&
+                mega.gallery.titleControl.getSelectedIndex() === 0 &&
                 (this.id === 'photos' || this.id === 'images' || this.id === 'videos'));
         })();
 
@@ -1444,7 +1276,7 @@ class MegaGallery {
 
             $($.selectddUIgrid).selectable({
                 filter: $.selectddUIitem,
-                cancel: '.ps__rail-y, .ps__rail-x, a, .checkdiv input',
+                cancel: '.ps__rail-y, .ps__rail-x, a, .select-all-checkbox',
                 start: (e) => {
                     const activeSearch = $.getActiveSearch();
 
@@ -1512,17 +1344,63 @@ class MegaGallery {
     bindEvents() {
         const $galleryBlock = $(this.galleryBlock);
 
+        this.trail = [];
+
+        $(document).rebind('keydown.galleryTrail', e => {
+
+            const typing = e.target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName);
+
+            if (typing || $.dialog || mega.ui.menu.visible || mega.ui.sheet.visible || window.slideshowid ||
+                !this.onpage || e.ctrlKey || e.metaKey || e.altKey) {
+                return;
+            }
+
+            if (e.key === 'Escape' && $.selected.length) {
+
+                selectionManager.clear_selection();
+
+                return false;
+            }
+
+            if ((e.key === 'Backspace' || e.key === 'Escape') && !$.selected.length && this.trail.length) {
+
+                if (pfid) {
+                    this.goBack();
+                }
+                else {
+                    history.back();
+                }
+
+                return false;
+            }
+        });
+
         $galleryBlock.rebind('click.galleryView', '.data-block-view', e => {
+
+            if (this.mode !== 'a') {
+
+                if (e.detail > 1) {
+                    return false;
+                }
+
+                const [, , month, day] = this.getGroup(mega.gallery.getNodeCache(e.currentTarget.id));
+
+                if (this.mode === 'm') {
+                    return this.openPeriod('a', day.toFixed(5), e.currentTarget.id);
+                }
+
+                return this.openPeriod('m', Object.keys(this.groups.m)
+                    .find(k => this.groups.m[k].ms.some(m => m.k === month)), e.currentTarget.id, month);
+            }
 
             const $eTarget = $(e.currentTarget);
             const h = $eTarget.attr('id');
             const isCtrl = e.ctrlKey || e.metaKey;
 
             if (e.shiftKey) {
-                selectionManager.shift_select_to(h, false, true, $.selected.length === 0);
-                this.syncRenderedGroups();
+                this.selectRange(e.currentTarget, isCtrl);
             }
-            else if (isCtrl) {
+            else if (isCtrl || $.selected.length || e.target.classList.contains('icon-check')) {
                 if ($eTarget.hasClass('ui-selected')) {
                     selectionManager.remove_from_selection(h, false);
                     this.updateGroupSelect($eTarget);
@@ -1533,12 +1411,8 @@ class MegaGallery {
                     this.updateGroupSelect($eTarget);
                 }
             }
-            else {
-                $.gridLastSelected = e.currentTarget;
-                selectionManager.clear_selection();
-                this.clearSelections();
-                selectionManager.add_to_selection(h, true);
-                this.updateGroupSelect($eTarget);
+            else if (!(Date.now() - this.openedAt < 500)) {
+                this.openPreview(e.currentTarget);
             }
 
             $.hideContextMenu(e);
@@ -1568,100 +1442,32 @@ class MegaGallery {
             M.contextMenuUI(e, 1);
         });
 
-        $galleryBlock.rebind('click.galleryView', '.gallery-date-block', e => {
+        $galleryBlock.rebind('click.galleryView', '.context-btn', e => {
 
-            const $eTarget = $(e.currentTarget);
-            let targetTs = $eTarget.parent().attr('id').replace('gallery-', '');
-
-            targetTs = this.groups.m[targetTs].ldts;
-
-            this.setMode('d', 1, true);
-            this.render();
-
-            onIdle(() => {
-                this.dynamicList.scrollToItem(targetTs);
-                this.throttledOnScroll();
-            });
+            e.currentTarget.parentNode.dispatchEvent(new MouseEvent('contextmenu', e.originalEvent));
 
             return false;
         });
 
-        let tappedItemId = '';
+        $galleryBlock.rebind('click.galleryView', '.select-all-checkbox', e => {
 
-        $galleryBlock.rebind('dblclick.galleryView touchend.tabletGalleryView', 'a.data-block-view', e => {
-            const $eTarget = $(e.currentTarget);
-            const h = $eTarget.attr('id');
+            const row = e.currentTarget.closest('.content-row');
+            const nodes = this.getGroupMonthNodes(row.id.replace('gallery-', ''));
+            const select = !e.currentTarget.matches('.all-selected');
 
-            if (e.type === 'touchend' && tappedItemId !== h) {
-                tappedItemId = h;
-
-                delay('galleryView:touchend', () => {
-                    tappedItemId = '';
-                }, 300);
-
-                return false;
-            }
-
-            if (this.mode === 'a') {
-                const isVideo = e.currentTarget.nodeBlock.isVideo;
-
-                if (isVideo) {
-                    if (!isVideo.isVideo) {
-                        M.addDownload([h]);
-                        return;
-                    }
-
-                    $.autoplay = h;
+            for (let i = 0; i < nodes.length; i++) {
+                if (select) {
+                    selectionManager.add_to_selection(nodes[i], false);
                 }
-
-                // Close node Info panel as it's not applicable when opening Preview
-                mega.ui.mInfoPanel.hide();
-
-                this.inPreview = true;
-                slideshow(h, false);
+                else {
+                    selectionManager.remove_from_selection(nodes[i], false);
+                }
             }
-            else {
-                let clickedDate = this.mode === 'd' ?
-                    $eTarget.closest('.content-row').attr('id').replace('gallery-', '') : $eTarget.attr('data-ts');
 
-                clickedDate = calculateCalendar(this.mode === 'm' ? 'd' : 'm', Math.ceil(clickedDate)).start;
+            e.currentTarget.classList.remove('some-selected');
+            e.currentTarget.classList.toggle('all-selected', select);
 
-                this.setMode(this.mode === 'd' ? 'a' : this.mode === 'm' ? 'd' : 'm', 1, true);
-                this.render();
-
-                onIdle(() => {
-
-                    if (this.mode === 'a') {
-
-                        const handle = e.currentTarget.id;
-
-                        clickedDate = clickedDate.toFixed(5);
-
-                        while (this.groups.a[clickedDate]) {
-
-                            if (this.groups.a[clickedDate].n.includes(handle)) {
-                                break;
-                            }
-
-                            clickedDate = (clickedDate - 0.00001).toFixed(5);
-                        }
-
-                        this.dynamicList.scrollToItem(clickedDate);
-
-                        const scrollTarget = document.getElementById(e.currentTarget.id);
-
-                        if (scrollTarget) {
-                            const nodeOffset = this.dynamicList.listContainer.scrollTop + scrollTarget.offsetTop - 8;
-                            this.dynamicList.scrollToYPosition(nodeOffset);
-                        }
-                    }
-                    else {
-                        this.dynamicList.scrollToItem(clickedDate);
-                    }
-
-                    this.throttledOnScroll();
-                });
-            }
+            return false;
         });
 
         $('.gallery-tab-lnk').rebind('click', e => {
@@ -1676,6 +1482,7 @@ class MegaGallery {
 
             selectionManager.clear_selection();
             this.clearSelections();
+            this.trail = [];
 
             const { value } = e.currentTarget.attributes['data-folder'];
             this.setMode(value, 1, true);
@@ -1686,15 +1493,12 @@ class MegaGallery {
             else if (value === 'm') {
                 eventlog(501098);
             }
-            else if (value === 'd') {
-                eventlog(501099);
-            }
             else if (value === 'a') {
                 eventlog(501100);
             }
         });
 
-        $('.gallery-view-zoom-control > button', this.galleryBlock).rebind('click.galleryZoom', e => {
+        $('.gallery-view-zoom-control > button', mega.ui.secondaryNav.domNode).rebind('click.galleryZoom', e => {
             e.stopPropagation();
             $.hideContextMenu(e);
 
@@ -1771,7 +1575,7 @@ class MegaGallery {
                     delete this.workerBranch;
                 }
 
-                $(window).unbind('keyup.exitDiscovery');
+                $(document).off('keydown.galleryTrail');
                 if (this.slideShowCloseLister) {
                     mBroadcaster.removeListener(this.slideShowCloseLister);
                 }
@@ -1787,28 +1591,114 @@ class MegaGallery {
                 const { state = false } = ev.originalEvent || !1;
 
                 if (state && state.galleryMode && this.onpage) {
-                    this.setMode(state.galleryMode, undefined, true);
-                    this.render(false);
+                    const last = this.trail[this.trail.length - 1];
+
+                    if (last && last.mode === state.galleryMode) {
+                        this.goBack();
+                    }
+                    else {
+                        this.trail = [];
+                        this.setMode(state.galleryMode, undefined, true);
+                        this.render(false);
+                    }
 
                     this.inPreview = !!state.view;
                 }
             }
         });
+    }
 
-        if (!pfid && M.currentdirid.substr(0, 9) === 'discovery') {
-            $('.gallery-close-discovery', '.gallery-tabs-bl')
-                .removeClass('hidden')
-                .rebind('click.exitDiscovery', () => {
+    openPeriod(mode, key, tile, month) {
 
-                    M.openFolder(this.id).catch(dump);
-                    return false;
-                });
+        this.trail.push({mode: this.mode, top: this.dynamicList.getScrollTop(), tile});
+        this.openedAt = Date.now();
+        this.setMode(mode, 1, true);
+        this.render();
 
-            $(window).rebind('keyup.exitDiscovery', e => {
-                if (e.keyCode === 27 && !this.inPreview) { // ESC key pressed
-                    M.openFolder(this.id);
-                }
-            });
+        onIdle(() => {
+            this.dynamicList.scrollToItem(key);
+            this.throttledOnScroll();
+            this.ring(month ? this.galleryBlock.querySelector(`[data-month="${month}"]`) :
+                document.getElementById(`gallery-${key}`));
+        });
+
+        return false;
+    }
+
+    openPreview(cell) {
+
+        const h = cell.id;
+        const {isVideo} = cell.nodeBlock;
+
+        if (isVideo) {
+
+            if (!isVideo.isVideo) {
+
+                M.addDownload([h]);
+
+                return;
+            }
+
+            $.autoplay = h;
+        }
+
+        // Close node Info panel as it's not applicable when opening Preview
+        mega.ui.mInfoPanel.hide();
+
+        this.inPreview = true;
+        slideshow(h, false);
+    }
+
+    selectRange(cell, add) {
+
+        const ids = M.v.map(n => n.h);
+        const to = ids.indexOf(cell.id);
+        const anchor = ids.indexOf($.gridLastSelected && $.gridLastSelected.id);
+        const from = anchor < 0 ? to : anchor;
+        const last = Math.max(from, to);
+
+        if (anchor < 0) {
+            $.gridLastSelected = cell;
+        }
+
+        if (!add) {
+
+            selectionManager.clear_selection();
+            this.clearSelections();
+        }
+
+        for (let i = Math.min(from, to); i <= last; i++) {
+            selectionManager.add_to_selection(ids[i], false, i < last);
+        }
+
+        this.syncRenderedGroups();
+    }
+
+    goBack() {
+
+        const {mode, top, tile} = this.trail.pop();
+
+        this.setMode(mode, undefined, true);
+        this.render();
+
+        onIdle(() => {
+            this.dynamicList.scrollToYPosition(top);
+            this.throttledOnScroll();
+            this.ring(document.getElementById(tile));
+        });
+    }
+
+    ring(el) {
+
+        if (this.landed) {
+            this.landed.classList.remove('gallery-landed');
+        }
+
+        this.landed = el;
+
+        if (el) {
+            el.classList.add('gallery-landed');
+            delay('gallery.landed', () => el.classList.remove('gallery-landed'), 1800);
         }
     }
 
@@ -1850,13 +1740,6 @@ class MegaGallery {
     }
 
     renderGroupMonthHeader(id, group, contentBlock) {
-        const chId = `select-media-${id}`;
-        const checkbox = new MCheckbox({
-            id: chId,
-            name: `select_media_${id}`,
-            passive: true
-        });
-
         const monthNodes = this.getGroupMonthNodes(id, group);
         let allSelected = $.selected.length >= monthNodes.length; // Presuming, based on length
         let someSelected = false;
@@ -1875,58 +1758,25 @@ class MegaGallery {
             }
         }
 
-        const checkDiv = checkbox.el.querySelector('.checkdiv');
+        const checkbox = document.createElement('i');
+        checkbox.className = 'sprite-fm-mono icon-check sprite-fm-mono-after icon-minimise-after select-all-checkbox';
 
-        if (allSelected) {
-            checkbox.checked = true;
+        if (someSelected) {
+            checkbox.classList.add(allSelected ? 'all-selected' : 'some-selected');
         }
-        else if (someSelected) {
-            checkbox.checked = true;
-            checkDiv.classList.add('checkboxMinimize');
-        }
-
-        checkbox.el.classList.add('flex', 'flex-row', 'items-center');
-        delay(`media-checkbox-${chId}`, () => {
-            checkbox.onChange = (newVal) => {
-                checkbox.checked = newVal;
-                const nodes = this.getGroupMonthNodes(id, group);
-
-                if (newVal) {
-                    for (let i = 0; i < nodes.length; i++) {
-                        selectionManager.add_to_selection(nodes[i], false);
-                    }
-                }
-                else {
-                    for (let i = 0; i < nodes.length; i++) {
-                        selectionManager.remove_from_selection(nodes[i], false);
-                    }
-                }
-
-                checkDiv.classList.remove('checkboxMinimize');
-            };
-        });
 
         const dateTitle = document.createElement('div');
-        dateTitle.classList.add(
-            'timeline-date-title',
-            'px-2',
-            'pb-2',
-            'pt-8',
-            'flex',
-            'flex-row',
-            'gap-2',
-            'items-center'
-        );
+        dateTitle.className = 'timeline-date-title custom-alpha';
 
         const dateLabel = document.createElement('div');
-        dateLabel.classList.add('font-bold', 'text-color-high');
+        dateLabel.className = 'timeline-date-label';
         dateLabel.textContent = group.l;
 
         const countLabel = document.createElement('div');
-        countLabel.className = 'text-color-medium font-body-2';
+        countLabel.className = 'timeline-date-count';
         countLabel.textContent = mega.icu.format(l.items_count, monthNodes.length);
 
-        dateTitle.appendChild(checkbox.el);
+        dateTitle.appendChild(checkbox);
         dateTitle.appendChild(dateLabel);
         dateTitle.appendChild(countLabel);
         contentBlock.appendChild(dateTitle);
@@ -1950,22 +1800,11 @@ class MegaGallery {
                 return this.renderCache[cacheKey];
             }
 
-            if (group.l) {
-                groupWrap.classList.add('showDate');
-                contentBlock.dataset.date = group.l;
-
-                if (this.mode === 'a') {
-                    this.renderGroupMonthHeader(id, group, contentBlock);
-                }
+            if (group.l && this.mode === 'a') {
+                this.renderGroupMonthHeader(id, group, contentBlock);
             }
 
-            let len = group.n.length;
-
-            if (group.max) {
-                len = Math.min(group.max, group.n.length);
-            }
-
-            for (let i = 0; i < len; i++) {
+            for (let i = 0; i < group.n.length; i++) {
 
                 const nodeElm = this.renderNode(group.n[i]);
 
@@ -1974,22 +1813,11 @@ class MegaGallery {
                 }
             }
 
-            if (group.extn) {
-
-                const extraNode = this.renderNode(group.extn);
-
-                if (extraNode) {
-
-                    delete extraNode.dataset.date;
-                    contentBlock.appendChild(extraNode);
-                }
-            }
-
-            if (this.mode === 'd') {
-                this.renderNodeExtraDay(group, groupWrap, contentBlock, len);
+            if (this.mode === 'y') {
+                this.renderNodeExtraYear(group, contentBlock);
             }
             else if (this.mode === 'm') {
-                this.renderNodeExtraMonth(group, groupWrap, contentBlock, len);
+                this.renderNodeExtraMonth(group, contentBlock);
             }
         }
 
@@ -1998,49 +1826,47 @@ class MegaGallery {
         return this.renderCache[cacheKey];
     }
 
-    renderNodeExtraMonth(group, groupWrap, contentBlock, l) {
+    renderNodeExtraYear(group, contentBlock) {
 
-        const dateblock = document.createElement('a');
+        const cells = contentBlock.getElementsByClassName('data-block-view');
 
-        dateblock.classList.add('gallery-date-block', 'flex', 'flex-row', 'items-center');
-
-        // Special month corrective for Vietnamese.
-        if (locale === 'vi') {
-            group.ml = group.ml.toLowerCase();
+        for (let i = 0; i < cells.length; i++) {
+            this.renderPeriodTitle(cells[i], GalleryNodeBlock.getTimeString(Math.abs(group.ys[i]), 14), group.c[i]);
         }
-
-        $(dateblock).safeHTML(group.l.replace(group.ml, `<span class="mr-2">${group.ml}</span>`));
-
-        const iconBlock = document.createElement('i');
-
-        iconBlock.classList.add('sprite-fm-mono', 'icon-arrow-right');
-        dateblock.appendChild(iconBlock);
-        groupWrap.prepend(dateblock);
-
-        groupWrap.classList.add(`layout-${l}${group.r ? '-2' : ''}`);
     }
 
-    renderNodeExtraDay(group, groupWrap, contentBlock, l) {
-        // c is only numeric 0 when it is sub block
-        groupWrap.classList.add(`layout-${l}${group.c === 0 ? '-2' : ''}`);
+    renderNodeExtraMonth(group, contentBlock) {
 
-        if (group.mc) {
+        for (const month of group.ms) {
+            const block = mCreateElement('section', {
+                'class': `gallery-month ${month.cls}`,
+                'data-month': month.k
+            }, contentBlock);
 
-            groupWrap.classList.add('showMore');
-            contentBlock.dataset.more = `+${group.mc}`;
+            for (let i = 0; i < month.n.length; i++) {
+                block.appendChild(contentBlock.firstChild).classList.toggle('extra', month.x[i]);
+            }
+
+            this.renderPeriodTitle(block.firstChild, month.l, month.c);
+
+            if (month.rest) {
+                mCreateElement('span', {'class': 'gallery-month-more'}, block.lastChild).textContent =
+                    `+${mega.icu.format(l.days_chat_history_plural, month.rest)}`;
+            }
         }
+    }
 
-        if (group.n.length === 1) {
+    renderPeriodTitle(parent, label, count) {
 
-            const bgimg = document.createElement('img');
-            const wrap = document.createElement('div');
+        const block = mCreateElement('div', {'class': 'gallery-period'}, parent);
+        const title = mCreateElement('span', {'class': 'gallery-period-title'}, block);
 
-            bgimg.classList.add('gallery-block-bg');
-            wrap.classList.add('gallery-block-bg-wrap');
+        mCreateElement('span', {}, title).textContent = label;
+        mCreateElement('i', {'class': 'sprite-fm-mono icon-chevron-right-thin-outline'}, title);
+        mCreateElement('span', {'class': 'gallery-period-count'}, block).textContent =
+            mega.icu.format(l.items_count, count);
 
-            wrap.appendChild(bgimg);
-            contentBlock.appendChild(wrap);
-        }
+        return block;
     }
 
     // Selection Removal for cache
@@ -2092,9 +1918,9 @@ class MegaGallery {
                 height += this.getGroupHeight(key);
             }
             else {
-                const maxItemsInRow = this.maxItems[this.zoom];
-                blockSize = Math.min(560, this.dynamicList.$content.width() / maxItemsInRow);
-                height += Math.floor(index / maxItemsInRow) * blockSize;
+                const {columns, size} = this.getGrid();
+                blockSize = size;
+                height += Math.floor(index / columns) * blockSize;
                 return {
                     blockSize: blockSize,
                     blockTop: height
@@ -2113,29 +1939,43 @@ class MegaGallery {
 
         if (this.mode === 'a') {
             const headerHeight = group.l ? 64 : 0;
-            const maxItemsInRow = this.maxItems[this.zoom];
-            const blockSize = Math.min(560, this.dynamicList.$content.width() / maxItemsInRow);
+            const {columns, size} = this.getGrid();
 
-            return Math.ceil(group.n.length / maxItemsInRow) * blockSize + headerHeight;
+            return Math.ceil(group.n.length / columns) * size + headerHeight;
         }
 
         if (this.mode === 'y') {
-            return 256 + 8;
-        }
-
-        if (this.mode === 'd') {
-            return 285 + 8;
+            return (this.dynamicList.$content.width() - 36) / 4 + 12;
         }
 
         if (this.mode === 'm') {
-            return 330 + 8; // height + padding
+            return Math.min(164, Math.max(116, window.innerWidth * 0.11)) * 2 + 20; // clamp(116px, 11vw, 164px)
         }
+    }
+
+    getGrid() {
+
+        const width = this.dynamicList.$content.width();
+
+        if (!this.grid || this.grid.width !== width || this.grid.zoom !== this.zoom) {
+
+            const columns = GalleryNodeBlock.getColumns(this.zoom, width);
+
+            this.grid = {width, zoom: this.zoom, columns, size: width / columns};
+            this.galleryBlock.style.setProperty('--gallery-columns', columns);
+        }
+
+        return this.grid;
     }
 
     throttledResize() {
         delay('gallery.resizeListener', () => {
             if (this.dynamicList) {
                 this.dynamicList.itemRenderChanged(false, true);
+            }
+
+            if (this.rail) {
+                this.updateRail();
             }
         }, 100);
     }
@@ -2224,9 +2064,7 @@ class MegaGallery {
             }
 
             const cacheBlock = this.renderCache[`a${initGroupId}`];
-            const checkbox = cacheBlock
-                ? cacheBlock.querySelector(`#${groupId.replace('.', '\\.')} .checkdiv`)
-                : null;
+            const checkbox = cacheBlock && cacheBlock.querySelector('.select-all-checkbox');
 
             if (!checkbox) {
                 return;
@@ -2251,14 +2089,10 @@ class MegaGallery {
                 }
             }
 
-            const { mComponent: mc } = checkbox.parentNode;
-            mc.checked = all || some;
+            checkbox.classList.remove('all-selected', 'some-selected');
 
-            if (all || !some) {
-                checkbox.classList.remove('checkboxMinimize');
-            }
-            else {
-                checkbox.classList.add('checkboxMinimize');
+            if (some) {
+                checkbox.classList.add(all ? 'all-selected' : 'some-selected');
             }
         }, 100);
     }
@@ -2300,13 +2134,12 @@ class MegaGallery {
         let i = blocks.length;
 
         while (--i >= 0) {
-            const checkboxes = blocks[i].querySelectorAll('.content-row .checkdiv');
+            const checkboxes = blocks[i].querySelectorAll('.select-all-checkbox');
             let j = checkboxes.length;
 
             while (--j >= 0) {
-                const ch = checkboxes[j];
-                ch.parentNode.mComponent.checked = true;
-                ch.classList.remove('checkboxMinimize');
+                checkboxes[j].classList.remove('some-selected');
+                checkboxes[j].classList.add('all-selected');
             }
         }
     }
@@ -2316,17 +2149,12 @@ class MegaGallery {
         let i = blocks.length;
 
         while (--i >= 0) {
-            const checkboxes = blocks[i].querySelectorAll('.content-row .checkdiv');
-            let j = checkboxes.length;
-
-            while (--j >= 0) {
-                const ch = checkboxes[j];
-                ch.parentNode.mComponent.checked = false;
-                ch.classList.remove('checkboxMinimize');
+            if (blocks[i].querySelector('.select-all-checkbox.all-selected, .select-all-checkbox.some-selected')) {
+                this.updateGroupState(blocks[i].id);
             }
 
             const selected = blocks[i].querySelectorAll('.ui-selected');
-            j = selected.length;
+            let j = selected.length;
 
             while (--j >= 0) {
                 selected[j].classList.remove('ui-selected', 'ui-selecting');
@@ -2362,15 +2190,13 @@ class MegaGallery {
         const right = left + sel.helper[0].offsetWidth;
         const bottom = top + sel.helper[0].offsetHeight;
         const scrollTop = this.dynamicList.getScrollTop();
-        const containerWidth = this.dynamicList.$content.width();
 
         // No need to check, the drag select happened within the area
         if (top >= scrollTop && bottom <= scrollTop + this.dynamicList.listContainer.clientHeight) {
             return;
         }
 
-        const perRow = this.maxItems[this.zoom];
-        const cellSize = containerWidth / perRow;
+        const {columns: perRow, size: cellSize} = this.getGrid();
         const itemKeys = Object.values(this.dynamicList.items);
         let i = itemKeys.length;
 
@@ -2625,6 +2451,7 @@ mega.gallery.albumsRendered = false;
 mega.gallery.publicSet = Object.create(null);
 mega.gallery.titleControl = null;
 mega.gallery.typeControl = null;
+mega.gallery.periodControl = null;
 mega.gallery.emptyBlock = null;
 mega.gallery.lastModeSelected = 'a';
 mega.gallery.pendingFaBlocks = {};
@@ -3282,7 +3109,6 @@ async function galleryUI(id) {
     $headerBlock.removeClass('hidden');
     $('#media-section-controls, #media-tabs', '.fm-right-files-block').removeClass('hidden');
     $('.fm-notification-block.new-feature-rewind-notification', '.fm-right-files-block').addClass('hidden');
-    $('.gallery-close-discovery', $headerBlock).addClass('hidden');
 
     mega.ui.secondaryNav.hideBreadcrumb();
     mega.gallery.setTabs();
@@ -3293,6 +3119,41 @@ async function galleryUI(id) {
 
     if (!mega.gallery.titleControl) {
         mega.gallery.titleControl = new mega.gallery.GalleryTitleControl('.gallery-tabs-bl .gallery-section-title');
+    }
+
+    if (!mega.gallery.sortmode) {
+        const {n, d} = fmconfig.sortmodes && fmconfig.sortmodes.photos || {};
+
+        mega.gallery.setSort(n, d > 0 ? 1 : -1);
+    }
+
+    M.sortmode = mega.gallery.sortmode;
+
+    if (!mega.gallery.periodControl) {
+        const parentNode = document.querySelector('#media-section-right-controls .gallery-section-tabs');
+
+        mega.gallery.periodControl = new MegaTabGroup({
+            slider: true,
+            tabs: [{
+                parentNode,
+                text: l.gallery_years,
+                tabid: 'y',
+                componentClassname: 'mega-tab-option slider-tab gallery-tab-lnk gallery-tab-lnk-y',
+                attr: {'data-folder': 'y'}
+            }, {
+                parentNode,
+                text: l.gallery_months,
+                tabid: 'm',
+                componentClassname: 'mega-tab-option slider-tab gallery-tab-lnk gallery-tab-lnk-m',
+                attr: {'data-folder': 'm'}
+            }, {
+                parentNode,
+                text: l.gallery_all,
+                tabid: 'a',
+                componentClassname: 'mega-tab-option slider-tab gallery-tab-lnk gallery-tab-lnk-a',
+                attr: {'data-folder': 'a'}
+            }]
+        });
     }
 
     $('.media-filter-reset', $headerBlock).rebind('click.galleryReset', () => {
@@ -3422,10 +3283,34 @@ async function galleryUI(id) {
     });
 }
 
-lazy(MegaGallery, 'sortFn', () => {
+mega.gallery.setSort = (n, d) => {
     'use strict';
-    const fn = M.sortByMediaTsFn();
-    return (a, b) => fn(a, b, -1);
+
+    const fn = n === 'mtime' ? M.sortByModTimeFn2() : M.sortByMediaTsFn();
+
+    mega.gallery.sortmode = {n: n === 'mtime' ? n : 'mts', d};
+    MegaGallery.sortFn = (a, b) => fn(a, b, d);
+};
+
+mega.gallery.doSortTimeline = (n, d) => {
+    'use strict';
+
+    const gallery = mega.gallery.discovery || mega.gallery[M.currentdirid];
+
+    if (gallery) {
+        gallery.dropDynamicList();
+    }
+
+    mega.gallery.setSort(n, d);
+    M.sortmode = mega.gallery.sortmode;
+    fmsortmode('photos', M.sortmode.n, d);
+    mega.gallery.resetAll();
+    M.openFolder(M.currentdirid, true).catch(dump);
+};
+
+lazy(mega.gallery, 'sortCols', () => {
+    'use strict';
+    return freeze({mts: {viewed: true}, timeMd: {viewed: true}});
 });
 
 /**
@@ -4097,12 +3982,11 @@ mega.gallery.allowedInMedia = (n, filterFn, ctree) => {
         && (!filterFn || filterFn(n, cameraTree));
 };
 
-mega.gallery.appendAppBanner = async(target) => {
-    if (pfid || M.CameraId) {
-        return;
-    }
+mega.gallery.appendAppBanner = target => {
+    'use strict';
 
     const timeout = 120 * 24 * 60 * 60; // 120 days
+    const qr = `${staticpath}images/mega/go-qr.png`;
     const banner = target.querySelector('#media-banner');
 
     if (banner) {
@@ -4128,34 +4012,40 @@ mega.gallery.appendAppBanner = async(target) => {
         const banner = mCreateElement(
             'div',
             {
-                class: 'flex flex-row items-center transition-max-h max-h-0 overflow-y-hidden bg-mobile-surface-grey-1',
+                class: 'transition-max-h max-h-0 overflow-y-hidden',
                 id: 'media-banner'
             }
         );
 
         target.append(banner);
 
-        const titleEl = mCreateElement('div', { class: 'font-title-h3-bold text-color-high' });
+        const titleEl = mCreateElement('div', { class: 'heading' });
         titleEl.textContent = title;
 
-        const txtEl = mCreateElement('div');
+        const txtEl = mCreateElement('div', { class: 'hint pt-1' });
         txtEl.textContent = txt;
 
-        banner.appendChild(mCreateElement('div', { class: 'px-6 py-4 flex-1' }, [titleEl, txtEl]));
+        const card = mCreateElement('div', { class: 'flex flex-row items-center gap-6 p-6' }, banner);
+        const main = mCreateElement('div', { class: 'flex-1 flex flex-row items-center gap-3' }, card);
+        const platform = mCreateElement('div', { class: 'platform flex flex-row items-center gap-2' });
+        const actions = mCreateElement('div', { class: 'flex flex-row items-center gap-3 white-space-nowrap' }, card);
+
+        mCreateElement('i', { class: 'sprite-fm-mono icon-mobile' }, platform);
+        platform.append(l.cu_banner_platform);
+        mCreateElement('img', { class: 'qr', src: qr }, main);
+        mCreateElement('div', { class: 'flex-1 flex flex-column gap-1' }, [platform, titleEl, txtEl], main);
 
         MegaButton.factory({
-            parentNode: banner,
+            parentNode: actions,
             text: btnTxt,
-            type: 'text',
-            componentClassname: 'slim white-space-nowrap font-bold info-link underline cursor-pointer',
+            componentClassname: 'secondary fat',
             onClick
         });
 
         MegaInteractable.factory({
-            parentNode: banner,
+            parentNode: actions,
             type: 'icon',
-            icon: 'sprite-fm-mono icon-dialog-close cursor-pointer',
-            componentClassname: 'mx-4',
+            icon: 'sprite-fm-mono icon-dialog-close-thin cursor-pointer',
             onClick: () => {
                 mega.config.set(configKey, Date.now() / 1000 >>> 0);
                 banner.classList.remove('max-h-100');
@@ -4165,66 +4055,18 @@ mega.gallery.appendAppBanner = async(target) => {
         banner.classList.add('max-h-100');
     };
 
-    if (await accountUI.hasMobileSessions()) {
-        renderBanner(target, 'cudlh', l.cu_banner_title, l.cu_banner_txt, l.cu_banner_more, () => {
-            const dialogContents = () => {
-                const classes = 'py-3 px-6';
-                const activeClasses = 'font-600';
-                const container = mCreateElement('div');
-                const tabs = new MTabs();
-                tabs.el.classList.add('border-b');
+    if (!pfid && !M.CameraId) {
+        renderBanner(target, 'cudlh', l.cu_banner_heading, l.cu_banner_scan, l.get_the_app, () => {
+            const steps = [l.cu_how_andr_p1, l.cu_how_andr_p2, l.cu_how_andr_p3, l.cu_how_andr_p4, l.cu_how_andr_p5];
+            const list = mCreateElement('ol', { class: 'flex-1' });
 
-                const renderList = () => {
-                    let ol = container.querySelector('ol');
+            for (let i = 0; i < steps.length; i++) {
+                const txt = escapeHTML(steps[i]).replace('[B]', '<b>').replace('[/B]', '</b>');
 
-                    if (ol) {
-                        ol.textContent = '';
-                    }
-                    else {
-                        ol = mCreateElement('ol');
-                        container.appendChild(ol);
-                    }
+                mCreateElement('li', null, [parseHTML(txt)], list);
+            }
 
-                    const prefix = (tabs.activeTab) ? 'cu_how_ios_p' : 'cu_how_andr_p';
-                    const list = Array.from({ length: 5 }, (_,i) => l[prefix + (i + 1)]);
-
-                    for (let i = list.length; i--;) {
-                        const txt = escapeHTML(list[i]).replace('[B]', '<b>').replace('[/B]', '</b>');
-                        const li = mCreateElement('li', null, [parseHTML(txt)]);
-                        ol.prepend(li);
-                    }
-                };
-
-                container.prepend(tabs.el);
-
-                tabs.tabs = [
-                    {
-                        label: l.android,
-                        click: () => {
-                            tabs.activeTab = 0;
-                            renderList();
-                        },
-                        classes,
-                        activeClasses
-                    },
-                    {
-                        label: l.ios,
-                        click: () => {
-                            tabs.activeTab = 1;
-                            renderList();
-                        },
-                        classes,
-                        activeClasses
-                    }
-                ];
-
-                tabs.activeTab = 0;
-                renderList();
-
-                return container;
-            };
-
-            const footer = mCreateElement('div', { class: 'flex flex-row-reverse' });
+            const footer = mCreateElement('div', { class: 'flex flex-row-reverse gap-2' });
 
             MegaButton.factory({
                 parentNode: footer,
@@ -4234,21 +4076,27 @@ mega.gallery.appendAppBanner = async(target) => {
                 mega.ui.sheet.hide();
             });
 
+            MegaButton.factory({
+                parentNode: footer,
+                text: l.copy_app_link,
+                componentClassname: 'secondary',
+                onClick: () => copyToClipboard('https://mega.nz/go', l[7677])
+            });
+
             const options = {
                 name: 'how-to-cu',
-                title: l.cu_how_title,
-                contents: [dialogContents()],
+                title: l.cu_dialog_title,
+                subtitle: l.cu_dialog_scan,
+                contents: [mCreateElement('div', { class: 'flex flex-row' }, [
+                    mCreateElement('img', { class: 'qr', src: qr }),
+                    list
+                ])],
                 showClose: true,
                 footer: {
                     slot: [footer]
                 }
             };
             mega.ui.sheet.show(options);
-        });
-    }
-    else if (M.v.length) {
-        renderBanner(target, 'appdlh', l.cu_banner_title, l.cu_banner_txt1, l.download_now, () => {
-            window.open('https://mega.io/mobile', '_blank', 'noopener,noreferrer');
         });
     }
 };

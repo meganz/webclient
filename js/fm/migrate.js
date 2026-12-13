@@ -383,7 +383,7 @@ lazy(mega, 'migrate', () => {
                         }
                         else {
                             targetFolderName = `${knownProviders[selectedProviderId].name} - ${time2date(unixtime())}`;
-                            targetFolderParent = M.currentdirid.startsWith('account/transfers') ?
+                            targetFolderParent = M.currentdirid.startsWith('account/transfers') || M.isGalleryPage() ?
                                 M.RootID : M.currentdirid;
 
                             while (duplicated(targetFolderName, targetFolderParent)) {

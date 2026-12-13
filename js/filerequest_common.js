@@ -152,15 +152,16 @@ lazy(mega, 'fileRequestCommon', () => {
                 name: name || u_attr.name,
                 email: email || u_attr.email,
                 msg: title,
-                description: description
+                description,
+                f: settings.f               // Disallow folder uploads
             };
-            const req = {a: 'ps', p: puPagePublicHandle, d};
-
-            if (settings) {
-                d.f = settings.folder ? 0 : 1;      // Disallow folder uploads
-                req.mfs = settings.limit || 0;      // Max file size in bytes
-                req.ets = settings.expiry || 0;     // Expiry timestamp (unix seconds)
-            }
+            const req = {
+                a: 'ps',
+                p: puPagePublicHandle,
+                d,
+                mfs: settings.mfs,          // Max file size in bytes
+                ets: settings.ets           // Expiry timestamp (unix seconds)
+            };
 
             mLoadingSpinner.show('puf-update');
 
@@ -1019,6 +1020,25 @@ lazy(mega, 'fileRequestCommon', () => {
                 folder: !Object(stored.d).f
             };
         },
+        pack(puHandleObject, settings) {
+            const stored = settings ?
+                {
+                    ets: settings.expiry || 0,
+                    mfs: settings.limit || 0,
+                    f: settings.folder ? 0 : 1
+                } :
+                {
+                    ets: puHandleObject.ets || 0,
+                    mfs: puHandleObject.mfs || 0,
+                    f: Object(puHandleObject.d).f || 0
+                };
+
+            if (!u_attr.p) {
+                delete stored.ets;
+                delete stored.mfs;
+            }
+            return stored;
+        },
         unitFor(bytes) {
             return bytes >= GB ? UNIT.GB : UNIT.MB;
         },
@@ -1101,7 +1121,7 @@ lazy(mega, 'fileRequestCommon', () => {
          */
         getUploaderLabel(fru) {
             if (typeof fru !== 'string' || !fru) {
-                return l.anonymous_user;
+                return l.added_by_owner;
             }
             const pos = fru.indexOf('/');
             if (pos < 0) {

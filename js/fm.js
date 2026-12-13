@@ -240,6 +240,9 @@ function sharedUInode(nodeHandle, force) {
     // Update Share btn state in media viewer
     if (slideshow_handle() === nodeHandle) {
         slideshow_shareBtnUpd(nodeHandle);
+
+        // Dropping a version's link leaves the Remove link item behind
+        slideshow_versionActions();
     }
 
     // If no export link is available, remove export link from left and right panels (list and block view)
@@ -256,6 +259,11 @@ function sharedUInode(nodeHandle, force) {
     }
     if (mega.ui.secondaryNav) {
         mega.ui.secondaryNav.updateCard(nodeHandle);
+    }
+
+    // version rows are not in the grid's nodeMap, so the panel redraws for a file's Shared link badge.
+    if (fileversioning.isOpen() && M.d[nodeHandle] && !M.d[nodeHandle].t) {
+        fileversioning.updateFileVersioningDialog(nodeHandle);
     }
 }
 
@@ -527,8 +535,9 @@ function contactVsUserDialog() {
  * Handle add contact dialog UI
  * @param {Boolean} close               dialog parameter
  * @param {Boolean} dontWarnBusiness    if true, then proceed to show the dialog
+ * @param {String} prefill Prefill the email input
  */
-function contactAddDialog(close, dontWarnBusiness) {
+function contactAddDialog(close, dontWarnBusiness, prefill) {
     'use strict';
 
     var $d = $('.add-user-popup');
@@ -614,6 +623,11 @@ function contactAddDialog(close, dontWarnBusiness) {
         initAddDialogMultiInputPlugin();
     }
 
+    // Prefill the email input with the contacts search
+    if (prefill) {
+        $('.token-input-list-mega input', $d).val(prefill).trigger('focus').trigger('keyup');
+    }
+
     $('.add-user-popup-button').rebind('click', function() {
         addNewContact($(this));
     });
@@ -664,7 +678,7 @@ function fmtopUI() {
         M.albums
     );
     mega.ui.secondaryNav.updateInfoPanelButton(id && M.getNodeByHandle(id).t);
-    if (M.currentdirid !== 'shares' && !M.search) {
+    if (M.currentdirid !== 'shares' && M.currentdirid !== 'albums' && !M.search) {
         mega.ui.secondaryNav.showBreadcrumb();
     }
     mega.ui.secondaryNav.updateInfoChipsAndViews();
@@ -1186,7 +1200,12 @@ function FMShortcuts() {
 
         if (charTyped === "a" && (e.ctrlKey || e.metaKey)) {
             if (typeof selectionManager != 'undefined' && selectionManager) {
-                selectionManager.select_all();
+                if (M.gallery && $.selected.length && $.selected.length === M.v.length) {
+                    selectionManager.clear_selection();
+                }
+                else {
+                    selectionManager.select_all();
+                }
             }
             return false; // stop prop.
         }

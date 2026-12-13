@@ -217,6 +217,11 @@ pro.propay.signup = {
             }
             pro.propay.renderPlanInfo();
         }
+        if (u_type && pro.propay.planObj.level === pro.ACCOUNT_LEVEL_PRO_FLEXI) {
+            // The page loaded logged out: price the activation on this account's usage
+            await pro.propay.flexi.loadUsage();
+            pro.propay.renderPlanInfo();
+        }
         pro.propay.updatePayment(false, true);
         pro.propay.skItems.billingAddress.endLoad();
         pro.propay.skItems.continueBtn.endLoad('signup');
@@ -290,11 +295,11 @@ pro.propay.signup = {
     },
 
     onAttemptLoginOld(email, password, pinCode, rememberMe, salt) {
-        this.onAttemptLogin('old', email, password, pinCode, rememberMe, salt);
+        this.onAttemptLogin('old', email, password, pinCode, rememberMe, salt).catch(tell);
     },
 
     onAttemptLoginNew(email, password, pinCode, rememberMe, salt) {
-        this.onAttemptLogin('new', email, password, pinCode, rememberMe, salt);
+        this.onAttemptLogin('new', email, password, pinCode, rememberMe, salt).catch(tell);
     },
 
     async onAttemptLogin(type, email, password, pinCode, rememberMe, salt) {
@@ -304,7 +309,8 @@ pro.propay.signup = {
             postLogin(email, password, pinCode, rememberMe).then(this.completeLogin.bind(this)).catch(tell);
         }
         else {
-            security.login.startLogin(email, password, pinCode, rememberMe, salt, this.completeLogin.bind(this));
+            const done = (res) => this.completeLogin(res).catch(tell);
+            security.login.startLogin(email, password, pinCode, rememberMe, salt, done);
         }
     },
 

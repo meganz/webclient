@@ -105,7 +105,7 @@ var ulmanager = {
         }
 
         if (is_mobile) {
-            mobile.overStorageQuota.show();
+            mobile.overStorageQuota.show().catch(dump);
             return;
         }
 
@@ -1149,7 +1149,7 @@ var ulmanager = {
             return;
         }
 
-        if (is_megadrop) {
+        if (is_megadrop || aFile.xput) {
             this.ulStart(aFileUpload);
             return;
         }

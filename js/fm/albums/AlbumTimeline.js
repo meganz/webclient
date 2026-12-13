@@ -21,11 +21,8 @@ lazy(mega.gallery, 'AlbumTimeline', () => {
             el.dataset.videoDuration = secondsToTimeShort(MediaAttribute(el.ref.node).data.playtime);
             el.classList.add('show-video-duration');
 
-            const icon = document.createElement('i');
-            icon.className = 'video-thumb-play sprite-fm-mono icon-play-circle';
-            el.appendChild(icon);
             const duration = mCreateElement('div', { 'class': 'video-thumb-details' }, el);
-            mCreateElement('i', { 'class': 'sprite-fm-mono icon-play-thin-outline' }, duration);
+            mCreateElement('i', { 'class': 'sprite-fm-mono icon-play-small-regular-outline' }, duration);
             mCreateElement('span', null, duration).textContent = el.dataset.videoDuration;
         }
     };
@@ -55,6 +52,18 @@ lazy(mega.gallery, 'AlbumTimeline', () => {
             this._active = true;
             this._selected = false;
             this.isSensitive = !!mega.sensitives.isSensitive(node);
+
+            if (useMenu) {
+                this.checkbox = mCreateElement('i', { 'class': 'sprite-fm-mono icon-check selected' }, this.el);
+                this.contextBtn = mCreateElement('button', {
+                    'class': 'mega-component context-btn open-context-menu text-icon nav-elem icon-only simpletip',
+                    'data-simpletip': l.more_actions
+                }, [
+                    mCreateElement('i', {
+                        'class': 'sprite-fm-mono icon-more-vertical-thin-outline left-icon icon-size-20'
+                    })
+                ], this.el);
+            }
 
             this.attachEvents(clickFn, dbclickFn, useMenu);
         }
@@ -93,9 +102,12 @@ lazy(mega.gallery, 'AlbumTimeline', () => {
             if (status) {
                 this.el.classList.add('ui-selected');
 
-                const check = document.createElement('i');
-                check.className = 'sprite-fm-mono icon-check';
-                this.el.appendChild(check);
+                if (!this.checkbox) {
+                    const check = document.createElement('i');
+                    check.className = 'sprite-fm-mono icon-check';
+                    this.el.appendChild(check);
+                }
+
                 this._selected = true;
 
                 if (!this._active) {
@@ -104,7 +116,11 @@ lazy(mega.gallery, 'AlbumTimeline', () => {
             }
             else {
                 this.el.classList.remove('ui-selected');
-                this.el.removeChild(this.el.querySelector('i.icon-check'));
+
+                if (!this.checkbox) {
+                    this.el.removeChild(this.el.querySelector('i.icon-check'));
+                }
+
                 this._selected = false;
             }
         }
@@ -148,13 +164,14 @@ lazy(mega.gallery, 'AlbumTimeline', () => {
                 });
 
                 this.attachEvent('pointerup', (e) => {
-                    if (e.which !== 1 || Math.abs(e.clientX - startX) > 15 || Math.abs(e.clientY - startY) > 15) {
+                    if (e.which !== 1 || Math.abs(e.clientX - startX) > 15 || Math.abs(e.clientY - startY) > 15 ||
+                        e.target.closest('.context-btn')) {
                         return false;
                     }
 
                     const { id } = e.target.closest('.album-timeline-cell');
 
-                    if (clickedItemId === id) {
+                    if (clickedItemId === id && e.target !== this.checkbox) {
                         dbclickFn(this, e);
                     }
                     else {
@@ -262,6 +279,11 @@ lazy(mega.gallery, 'AlbumTimeline', () => {
                         M.contextMenuUI(evt, 8, selectedItems.join(','));
                     }
                 );
+
+                this.attachEvent('click.contextBtn', evt => {
+                    evt.stopPropagation();
+                    this.el.dispatchEvent(new MouseEvent('contextmenu', evt));
+                }, null, this.contextBtn);
             }
         }
 
@@ -354,6 +376,10 @@ lazy(mega.gallery, 'AlbumTimeline', () => {
 
             this.el.classList.add(`album-timeline-zoom-${this._zoomStep}`);
             this.attachEvents();
+
+            if (!skipGlobalZoom) {
+                M.sortmode = AlbumTimeline.sortmode;
+            }
         }
 
         get selCount() {
@@ -434,6 +460,26 @@ lazy(mega.gallery, 'AlbumTimeline', () => {
             }
         }
 
+        get nodes() {
+            return this._nodes.map(({list}) => list).flat();
+        }
+
+        selectAll() {
+            const {nodes} = this;
+
+            for (let i = 0; i < nodes.length; i++) {
+                this.selectNode(nodes[i]);
+            }
+        }
+
+        sort(n, d) {
+            const {nodes} = this;
+
+            AlbumTimeline.sortmode = {n, d};
+            M.sortmode = AlbumTimeline.sortmode;
+            this.nodes = nodes;
+        }
+
         /**
          * @param {MegaNode[]} nodes The new list of nodes to use
          * @returns {void}
@@ -449,8 +495,21 @@ lazy(mega.gallery, 'AlbumTimeline', () => {
 
             MComponent.resetSubElements(this, '_nodes', false);
 
+            const {datetaken} = mega.ui.mNodeFilter.filters;
+
+            if (!this.skipGlobalZoom && datetaken.selection) {
+                nodes = nodes.filter(n => datetaken.match(n));
+            }
+
             if (!nodes.length) {
                 return;
+            }
+
+            if (!this.skipGlobalZoom) {
+                const {n, d} = AlbumTimeline.sortmode;
+                const sort = n === 'mtime' ? M.sortByModTimeFn2() : M.sortByMediaTsFn();
+
+                nodes = [...nodes].sort((a, b) => sort(a, b, d));
             }
 
             this._elWidth = this.el.offsetWidth;
@@ -511,10 +570,6 @@ lazy(mega.gallery, 'AlbumTimeline', () => {
 
             this.dynamicList.batchAdd(ids);
             this.dynamicList.initialRender();
-
-            if (this.zoomControls) {
-                this.el.parentNode.prepend(this.zoomControls);
-            }
 
             if ($middleBlock) {
                 const listContainerHeight = this.el.offsetHeight;
@@ -580,8 +635,8 @@ lazy(mega.gallery, 'AlbumTimeline', () => {
 
         attachEvents() {
             this.onNodeClick = (cell, evt) => {
-                const { shiftKey } = evt;
-                const isCtrl = scope.getCtrlKeyStatus(evt);
+                const {shiftKey, target} = evt;
+                const isCtrl = scope.getCtrlKeyStatus(evt) || target === cell.checkbox;
                 const { el, isSelected } = cell;
 
                 if (this.selectionLimit === 1) {
@@ -1248,8 +1303,20 @@ lazy(mega.gallery, 'AlbumTimeline', () => {
                 return;
             }
 
+            const columns = this.itemsPerRow;
+
             this.setCellSize();
             this._elWidth = this.el.offsetWidth;
+
+            if (columns !== this.itemsPerRow) {
+                return delay('album_timeline:columns', () => {
+                    if (this.dynamicList) {
+                        const {nodes} = this;
+
+                        this.nodes = nodes;
+                    }
+                }, 30);
+            }
 
             const keys = Object.keys(this.dynamicList._currentlyRendered);
 
@@ -1259,6 +1326,13 @@ lazy(mega.gallery, 'AlbumTimeline', () => {
         }
 
         setCellSize() {
+            if (!this.skipGlobalZoom) {
+                this._itemsPerRow = GalleryNodeBlock.getColumns(
+                    AlbumTimeline.zoomSteps.length - this._zoomStep,
+                    this.el.offsetWidth - this.sidePadding * 2
+                );
+            }
+
             this.cellSize = (this.el.offsetWidth
                 - this.columnGap * this.itemsPerRow // Cell margins
                 - this.sidePadding * 2) // Horizontal padding
@@ -1506,6 +1580,17 @@ lazy(mega.gallery, 'AlbumTimeline', () => {
                 if (albums.grid) {
                     albums.grid.header.update(scope.getAlbumIdFromPath(), Object.keys(this.selections));
                 }
+                if (!this.skipGlobalZoom) {
+                    const all = this._nodes.reduce((sum, {list}) => sum + list.length, 0);
+                    const checkbox = mega.ui.secondaryNav.domNode
+                        .querySelector('.fm-header-grid-extra > .select-all-checkbox');
+
+                    checkbox.classList.remove('all-selected', 'some-selected');
+
+                    if (this.selCount) {
+                        checkbox.classList.add(this.selCount === all ? 'all-selected' : 'some-selected');
+                    }
+                }
                 if (mega.ui.mInfoPanel) {
                     if (this.selCount) {
                         mega.ui.mInfoPanel.reRenderIfVisible(Object.keys(this.selections));
@@ -1551,71 +1636,28 @@ lazy(mega.gallery, 'AlbumTimeline', () => {
         }
 
         setZoomControls() {
-            if (this.zoomControls) {
-                return;
-            }
+            const zoomIn = mega.ui.secondaryNav.domNode.querySelector('.zoom-in');
+            const zoomOut = mega.ui.secondaryNav.domNode.querySelector('.zoom-out');
+            const _toggle = () => {
+                zoomIn.classList.toggle('disabled', this.zoomStep >= AlbumTimeline.zoomSteps.length - 1);
+                zoomOut.classList.toggle('disabled', this.zoomStep <= 0);
+            };
 
-            this.zoomControls = document.createElement('div');
-            this.zoomControls.className = 'gallery-view-zoom-control';
+            this.onZoom = e => {
+                $.hideContextMenu(e);
 
-            const buttons = [
-                {
-                    tooltip: l[24927],
-                    classes: 'zoom-out',
-                    icon: 'icon-minimise',
-                    clickFn: () => {
-                        this.zoomStep--;
-                        eventlog(501121);
-                    },
-                    checkIfDisabled: () => this.zoomStep <= 0
-                },
-                {
-                    tooltip: l[24928],
-                    classes: 'zoom-in',
-                    icon: 'icon-add',
-                    clickFn: () => {
-                        this.zoomStep++;
-                        eventlog(501120);
-                    },
-                    checkIfDisabled: () => this.zoomStep >= AlbumTimeline.zoomSteps.length - 1
+                if (!e.currentTarget.classList.contains('disabled')) {
+                    this.zoomStep += e.currentTarget === zoomIn ? 1 : -1;
+                    eventlog(e.currentTarget === zoomIn ? 501120 : 501121);
+                    _toggle();
                 }
-            ];
 
-            for (let i = 0; i < buttons.length; i++) {
-                const { icon, clickFn, tooltip, classes, checkIfDisabled } = buttons[i];
+                return false;
+            };
 
-                const btn = document.createElement('button');
-                btn.className = `btn-icon simpletip ${classes}`;
-                btn.dataset.simpletip = tooltip;
-                const iconEl = document.createElement('i');
-                iconEl.className = `sprite-fm-mono ${icon}`;
-                btn.appendChild(iconEl);
-                btn.onclick = () => {
-                    clickFn();
+            $([zoomIn, zoomOut]).rebind('click.galleryZoom', this.onZoom);
 
-                    if (checkIfDisabled()) {
-                        btn.disabled = true;
-                        btn.classList.add('disabled');
-                    }
-
-                    const sibling = btn.nextElementSibling || btn.previousElementSibling;
-
-                    if (sibling && sibling.disabled) {
-                        sibling.disabled = false;
-                        sibling.classList.remove('disabled');
-                    }
-                };
-
-                this.zoomControls.appendChild(btn);
-
-                if ((!i && !this.zoomStep)
-                    || (i === buttons.length - 1 && this.zoomStep === AlbumTimeline.zoomSteps.length - 1)) {
-                    btn.disabled = true;
-                    btn.classList.add('disabled');
-                }
-            }
-
-            this.el.parentNode.prepend(this.zoomControls);
+            _toggle();
         }
 
         updateCell(node) {
@@ -1640,16 +1682,12 @@ lazy(mega.gallery, 'AlbumTimeline', () => {
                 this.dynamicList = null;
             }
 
-            if (this.zoomControls) {
-                if (this.el.parentNode) {
-                    this.el.parentNode.removeChild(this.zoomControls);
-                }
-
-                this.zoomControls = null;
-            }
-
             if (this.dragSelect) {
                 this.dragSelect.dispose();
+            }
+
+            if (this.onZoom) {
+                $('.zoom-in, .zoom-out', mega.ui.secondaryNav.domNode).off('click.galleryZoom', this.onZoom);
             }
 
             if (scope.disposeKeyboardEvents) {
@@ -1664,5 +1702,6 @@ lazy(mega.gallery, 'AlbumTimeline', () => {
     }
 
     AlbumTimeline.zoomSteps = [15, 10, 5, 3];
+    AlbumTimeline.sortmode = { n: 'mts', d: -1 };
     return AlbumTimeline;
 });

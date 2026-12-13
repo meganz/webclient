@@ -1818,14 +1818,34 @@ function logExportEvt(evtId, data) {
 
         let values;
         let newValues = Object.create(null);
+        let saveBtn = null;
+        let expEnabled = false;
 
         const resetNewValues = () => {
             newValues = Object.create(null);
         };
 
+        const validateSettings = () => {
+            const exp = 'exp' in newValues ? newValues.exp : values.exp;
+            saveBtn.disabled = expEnabled && !exp && exp !== '';
+        };
+
+        const updateExp = (ts) => {
+            if (ts === values.exp) {
+                delete newValues.exp;
+            }
+            else {
+                newValues.exp = ts;
+            }
+
+            validateSettings();
+        };
+
         const show = () => {
             const { sheet } = mega.ui;
             const timestamps = exportExpiry.getExpiryDates();
+
+            expEnabled = false;
 
             const getExpTimestamp = () => {
                 if (!timestamps.length) {
@@ -1992,6 +2012,9 @@ function logExportEvt(evtId, data) {
 
                         exportExpiry.init();
 
+                        expEnabled = true;
+                        validateSettings();
+
                         logExportEvt(500765, [1]);
                     },
                     (row) => { // Unchecked
@@ -2008,7 +2031,8 @@ function logExportEvt(evtId, data) {
                         if (exportExpiry.datepicker) {
                             exportExpiry.datepicker.clear();
                         }
-                        newValues.exp = 0;
+                        expEnabled = false;
+                        updateExp(0);
 
                         logExportEvt(500765, [0]);
                         exportExpiry.presetValue = false;
@@ -2173,7 +2197,7 @@ function logExportEvt(evtId, data) {
                 onBack();
             });
 
-            const saveBtn = new MegaButton({
+            saveBtn = new MegaButton({
                 parentNode: footer,
                 text: l[19631],
                 componentClassname: 'slim',
@@ -2285,10 +2309,13 @@ function logExportEvt(evtId, data) {
                             let i = $.itemExport.length;
 
                             while (--i >= 0) {
-                                promises.push(api.screq({ a: 'l', n: $.itemExport[i], ets }));
+                                const h = $.itemExport[i];
+                                if (hasNewPwd || (M.getNodeShare(h).ets || null) !== ets) {
+                                    promises.push(api.screq({ a: 'l', n: h, ets }));
+                                }
                             }
 
-                            values.exp = ets;
+                            values.exp = ets || 0;
                         }
                         else if (hasNewPwd && nodeExpiryTimestamps.length) {
                             let i = nodeExpiryTimestamps.length;
@@ -2378,9 +2405,7 @@ function logExportEvt(evtId, data) {
                 exportExpiry.presetValue = false;
                 hideDialog(name);
             },
-            updateExp: (ts) => { // Used in exportExpiry's onSelect
-                newValues.exp = ts;
-            },
+            updateExp,
             getNewValues: () => newValues,
             resetNewValues,
             resetValues: () => {

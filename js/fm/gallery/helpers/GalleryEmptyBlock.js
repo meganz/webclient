@@ -41,7 +41,7 @@ class GalleryEmptyBlock {
                 this._child = new GalleryEmptyVideos(this.el);
                 break;
             default:
-                if (M.currentrootid === 'discovery' || M.gallery || pfid) {
+                if (M.gallery || pfid) {
                     this._child = new GalleryEmptyDiscovery(this.el);
                 }
                 break;

@@ -2,6 +2,7 @@ function RepayPage() {
     "use strict";
     this.noOverduePaymentErrorCode = -1;
     this.unknownErrorCode = -99;
+    this.maxConvertToFreeStorage = 20 * pro.BYTES_PER_TB;
 }
 
 RepayPage.prototype.convertToFree = function() {
@@ -27,15 +28,18 @@ RepayPage.prototype.convertToFree = function() {
             api.req({a: 'urpf', r: 1})
                 .then(() => {
                     sessionStorage.cnv2free = cfg;
-                })
-                .catch(dump)
-                .finally(() => {
 
                     // Reset account cache so all account data will be refetched
                     if (M.account) {
                         M.account.lastupdate = 0;
                     }
                     loadSubPage(is_mobile ? 'fm/account' : 'fm/account/plan');
+                })
+                .catch((ex) => {
+                    loadingDialog.hide();
+                    msgDialog('error', '', ex === ETOOMANY ? l.urpf_too_full : l[47], '', () => {
+                        loadSubPage(is_mobile ? 'fm/account' : 'fm/account/plan');
+                    });
                 });
         }
         else if (is_mobile) {
@@ -123,8 +127,20 @@ RepayPage.prototype.initPage = function() {
         $('.dialog-subtitle', $repaySection).text(l.reactivate_pro_flexi_subscription);
 
         // Show the 'Revert to free account' button and add click handler for it
-        $revertToFreeBtn.removeClass('hidden');
-        $revertToFreeBtn.rebind('click.revert', () => mySelf.convertToFree());
+        $revertToFreeBtn.rebind('click.revert', () => {
+            if ($revertToFreeBtn.hasClass('disabled')) {
+                return false;
+            }
+            mySelf.convertToFree();
+        });
+
+        M.getStorageQuota()
+            .then(({ used }) => used <= mySelf.maxConvertToFreeStorage)
+            .catch(echo)
+            .then((canConvertToFree) => {
+                $revertToFreeBtn.toggleClass('disabled', !canConvertToFree).removeClass('hidden');
+                $('.revert-to-free-info', $repaySection).toggleClass('hidden', !!canConvertToFree);
+            });
     }
 
     // event handler for repay button

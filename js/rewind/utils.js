@@ -11,6 +11,7 @@ lazy(mega, 'rewindUtils', () => {
         BLIND_ROOT: 'Adding all nodes in tree',
         BLIND_FOLDER: 'Adding folder',
         SKIP_FILE: 'Skipped',
+        SKIP_UNDECRYPTED: 'Skipped (undecrypted)',
     };
 
     class RewindTask {
@@ -265,15 +266,25 @@ lazy(mega, 'rewindUtils', () => {
         init() {
             this.prefix = 'Rewind:reinstateLogger';
             this.entryCount = -1;
+            this.lineCount = 0;
         }
         next() {
             this.entryCount += 1;
+            this.lineCount = 0;
             return this;
         }
         log(type, data) {
-            console.log(
+            let fn = 'log';
+            if (type === RewindAdditionType.SKIP_UNDECRYPTED) {
+                fn = 'error';
+            }
+            else if (type === RewindAdditionType.SKIP_FILE) {
+                fn = 'warn';
+            }
+            this.lineCount += 1;
+            console[fn](
                 this.prefix,
-                `[${this.entryCount}]`,
+                `[${this.entryCount}.${this.lineCount}]`,
                 `[${type}]`,
                 data
             );
@@ -339,7 +350,11 @@ lazy(mega, 'rewindUtils', () => {
 
             const {length} = mega.rewindUtils.queue[node.apiId];
             mega.rewindUtils.queue[node.apiId].push(
-                nodePromise.then((node) => mega.rewindUtils.handleTreeNode(node, length)));
+                nodePromise.then((node) => mega.rewindUtils.handleTreeNode(node, length))
+                    .catch((ex) => {
+                        mega.rewindUtils.nodesFailed++;
+                        logger.error(`RewindChunkTreeHandler.handleNode - Node ${node.h} failed`, String(ex));
+                    }));
         }
 
         handleResidue(response) {
@@ -431,7 +446,10 @@ lazy(mega, 'rewindUtils', () => {
                 mega.rewindUtils.packets[packetIndex] = [actionPacket, [], false, 0];
             }
 
-            mega.rewindUtils.packet.handlePacketPromises(packetIndex);
+            mega.rewindUtils.packet.handlePacketPromises(packetIndex)
+                .catch((ex) => {
+                    logger.error(`Packet.handlePacketPromises - Packet ${packetIndex} lost`, String(ex));
+                });
             mega.rewindUtils.index[apiId]++;
         }
 
@@ -469,7 +487,8 @@ lazy(mega, 'rewindUtils', () => {
         handleTimestamp(ts) {
             const mismatch = ts.length - (mega.rewindUtils.packets.length - 1);
             if (mismatch) {
-                logger.warn('RewindChunkPacketHandler.handleTimestamp - ts and packets length mismatch', mismatch);
+                logger.warn('RewindChunkPacketHandler.handleTimestamp - ts and packets length mismatch',
+                            mismatch, ts.length, mega.rewindUtils.packets.length - 1);
             }
 
             for (let i = 0; i < ts.length; i++) {
@@ -533,9 +552,9 @@ lazy(mega, 'rewindUtils', () => {
                 sn
             });
 
-            if (mega.rewindUtils.queue[apiId] && Object.keys(mega.rewindUtils.queue[apiId])) {
-                logger.error('Packet.handlePostRequest - Abnormal - Packet queue not empty',
-                             mega.rewindUtils.queue[apiId]);
+            if (mega.rewindUtils.queue[apiId] && mega.rewindUtils.queue[apiId].length) {
+                logger.error('Packet.handlePostRequest - Abnormal - Packet queue not empty, pending:',
+                             mega.rewindUtils.queue[apiId].length);
             }
 
             delete mega.rewindUtils.queue[apiId];
@@ -549,6 +568,8 @@ lazy(mega, 'rewindUtils', () => {
             this.progressCallback = null;
             this.inProgress = false;
             this.numFoldersProcessed = 0;
+            this.skippedNodes = 0;
+            this.requestedNodes = 0;
             this.reinstateLogger = new ReinstateLogger();
         }
 
@@ -661,6 +682,7 @@ lazy(mega, 'rewindUtils', () => {
                 req.cr[1].push(...handles);
             }
 
+            this.requestedNodes += nodes.length;
             requests.push(req);
         }
 
@@ -721,7 +743,16 @@ lazy(mega, 'rewindUtils', () => {
             if (typeof n === 'string') {
                 n = mega.rewind.persist.nodeDictionary[n];
             }
-
+            if (!crypto_keyok(n)) {
+                if (n) {
+                    crypto_decryptnode(n);
+                }
+                if (!crypto_keyok(n)) {
+                    this.reinstateLogger.log(RewindAdditionType.SKIP_UNDECRYPTED, `${n && n.h} is undecrypted.`);
+                    this.skippedNodes++;
+                    return false;
+                }
+            }
             return {
                 k: a32_to_base64(encrypt_key(u_k_aes, n.k)),
                 a: ab_to_base64(crypto_makeattr(n)),
@@ -768,6 +799,9 @@ lazy(mega, 'rewindUtils', () => {
                         }
                     }
                     const node = this._prepareNode(h);
+                    if (!node) {
+                        continue;
+                    }
                     if (oldHandle) {
                         node.ov = oldHandle;
                         this.reinstateLogger.log(
@@ -802,7 +836,11 @@ lazy(mega, 'rewindUtils', () => {
                             : RewindAdditionType.FILE,
                         curr
                     );
-                    nodes.push(this._prepareNode(curr));
+                    const n = this._prepareNode(curr);
+                    if (!n) {
+                        continue;
+                    }
+                    nodes.push(n);
                 }
                 children = mega.rewind.persist.nodeChildrenDictionary[curr];
                 if (children) {
@@ -828,6 +866,8 @@ lazy(mega, 'rewindUtils', () => {
         */
         async restoreNodes(rwRoot, progress, options) {
             this.inProgress = true;
+            this.skippedNodes = 0;
+            this.requestedNodes = 0;
             const {folderName, restoreDate} = options;
 
             mega.rewindUtils.task.reset();
@@ -841,9 +881,8 @@ lazy(mega, 'rewindUtils', () => {
             mega.rewindUtils.task.start('restore:requests:build');
             const requests = await this.buildRequests(rwRoot);
             mega.rewindUtils.task.complete('restore:requests:build');
-            if (!requests.length) {
-                logger.info('RewindReinstateHandler.restoreNodes: none to restore');
-            }
+            logger.info(`RewindReinstateHandler.restoreNodes - Root ${rwRoot}, ${requests.length} request(s), ` +
+                `${this.requestedNodes} node(s), ${this.skippedNodes} skipped`);
 
             progress.next();
 
@@ -853,7 +892,23 @@ lazy(mega, 'rewindUtils', () => {
 
             progress.next();
             progress.hideSection();
-            progress.showToaster();
+
+            // Check undecrypted counts under the related tree
+            let undecrypted = 0;
+            const {undecryptedNodes, nodeDictionary} = mega.rewind;
+            const undecryptedHandles = Object.keys(undecryptedNodes);
+            for (let i = 0; i < undecryptedHandles.length; i++) {
+                let n = nodeDictionary[undecryptedNodes[undecryptedHandles[i]]];
+                while (n) {
+                    if (n.h === rwRoot) {
+                        undecrypted++;
+                        break;
+                    }
+                    n = nodeDictionary[n.lp || n.p];
+                }
+            }
+
+            progress.showToaster(requests.length, undecrypted + this.skippedNodes);
 
             return res;
         }
@@ -879,6 +934,7 @@ lazy(mega, 'rewindUtils', () => {
             this.pending = Object.create(null);
             this.packets = [];
             this.index = Object.create(null);
+            this.nodesFailed = 0;
         }
 
         getTreeCacheList() {
@@ -952,6 +1008,7 @@ lazy(mega, 'rewindUtils', () => {
 
         async handleTreeNode(node, length) {
             if (!node) {
+                logger.warn('RewindUtils.handleTreeNode - Dropped node');
                 return;
             }
 
@@ -960,12 +1017,14 @@ lazy(mega, 'rewindUtils', () => {
                 this.task.update('getRecords:tree:api:get:process:queue', (qTotal - length) / qTotal * 100);
             }
 
-            if (node.h) {
-                node.apiId = null;
-                delete node.apiId;
-
-                mega.rewind.addNodeFromWorker(node);
+            if (!node.h) {
+                logger.warn(`RewindUtils.handleTreeNode - Node without handle dropped, parent ${node.p}`);
+                return;
             }
+            node.apiId = null;
+            delete node.apiId;
+
+            mega.rewind.addNodeFromWorker(node);
         }
 
         async checkRequestDone(apiId, progressSource, isPacket) {
@@ -973,9 +1032,11 @@ lazy(mega, 'rewindUtils', () => {
                 this.task.start(progressSource);
 
                 this.task.start(`${progressSource}:queue`);
+                let nodesReceived = 0;
                 if (this.queue && this.queue[apiId]) {
                     const limit = 10000;
                     const qTotal = this.queue[apiId].length;
+                    nodesReceived = qTotal;
                     for (let i = 0; i < qTotal; i += limit) {
                         if (isPacket) {
                             this.task.update(`${progressSource}:queue`, i / qTotal * 100);
@@ -1014,7 +1075,7 @@ lazy(mega, 'rewindUtils', () => {
                     }
 
                     await Promise.allSettled(promises);
-                    logger.info('Flushing nodes done');
+                    logger.info('Flushing nodes done', bTotal);
                 }
                 this.task.complete(`${progressSource}:putQueue`);
 
@@ -1022,8 +1083,10 @@ lazy(mega, 'rewindUtils', () => {
                 if (!isPacket) {
                     // Sum all the size data for the nodes
                     mega.rewind.sumSizeData();
-                    logger.info(`Api.checkRequestDone -` +
-                        `Downloaded ${Object.keys(mega.rewind.nodeDictionary).length - 1} nodes`);
+                    logger.info(`Api.checkRequestDone - Received ${nodesReceived} nodes, ` +
+                        `${Object.keys(mega.rewind.nodeDictionary).length - 1} in tree, ` +
+                        `${Object.keys(mega.rewind.undecryptedNodes).length} undecrypted, ` +
+                        `${this.nodesFailed} failed`);
                 }
 
                 logger.info(`Api.checkRequestDone - Request done - with inflight - isPacket: ${isPacket}`);
@@ -1031,7 +1094,7 @@ lazy(mega, 'rewindUtils', () => {
                 return true;
             }
 
-            logger.info(`Api.checkRequestDone - Request done - without inflight - isPacket: ${progressSource}`);
+            logger.info(`Api.checkRequestDone - Request done - without inflight - source: ${progressSource}`);
             return false;
         }
     };

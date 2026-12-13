@@ -5,90 +5,29 @@ class GalleryEmpty extends MEmptyPad {
     }
 
     setContents() {
-        this.el.classList.add('hidden');
+        this.el.className = 'drop-area flex-1 flex flex-column items-center justify-center text-center';
 
-        const title = mCreateElement('div', { class: 'pt-6 font-title-h2-bold text-color-high' });
+        const title = mCreateElement('div', { class: 'heading pt-6' });
+        const hint = mCreateElement('div', { class: 'hint pt-4' });
+
         title.textContent = l.empty_media_title;
+        hint.textContent = l.empty_media_txt;
 
-        const hint = mCreateElement('div', { class: 'py-6 text-color-medium' });
-        hint.textContent = l.empty_media_hint;
+        this.el.append(mCreateElement('div', { class: 'empty-media-image' }), title, hint);
 
-        const linksBlock = mCreateElement(
-            'div',
-            { class: 'items-center' }
-        );
+        MegaButton.factory({
+            parentNode: mCreateElement('div', { class: 'pt-6' }, this.el),
+            text: l[372],
+            componentClassname: 'primary',
+            rightIcon: 'sprite-fm-mono icon-chevron-down-thin-outline',
+            rightIconSize: 24,
+            onClick: ev => {
 
-        let imgSrc = 'no-media.webp';
-
-        accountUI.hasMobileSessions().then((status) => {
-            if (!status) {
-                imgSrc = 'no-media-no-app.webp';
-                title.textContent = l.empty_media_no_app_title;
-                hint.textContent = l.empty_media_no_app_hint;
-
-                const links = [
-                    'https://itunes.apple.com/app/mega/id706857885',
-                    'https://play.google.com/store/apps/details?id=mega.privacy.android.app&referrer=meganzmobileapps'
-                ];
-
-                const events = [500920, 500919];
-
-                linksBlock.appendChild(mCreateElement(
-                    'div',
-                    { class: 'flex flex-row justify-center items-center' },
-                    [
-                        mCreateElement(
-                            'a',
-                            { href: links[0], target: '_blank' },
-                            [
-                                mCreateElement(
-                                    'img',
-                                    { src: `${staticpath}images/mega/locale/${lang}_appstore.svg`, class: 'h-12' }
-                                ),
-                            ]
-                        ),
-                        mCreateElement(
-                            'a',
-                            {
-                                href: links[1],
-                                target: '_blank'
-                            },
-                            [
-                                mCreateElement(
-                                    'img',
-                                    { src: `${staticpath}images/mega/locale/${lang}_playstore.png`, class: 'h-18 px-2' }
-                                ),
-                            ]
-                        ),
-                        mCreateElement('img', { src: `${staticpath}images/mega/go-qr.png`, class: 'h-20' })
-                    ]
-                ));
-
-                const a = linksBlock.querySelectorAll(':scope > .flex > a');
-
-                for (let i = a.length; i--;) {
-                    a[i].addEventListener('click', () => {
-                        eventlog(events[i]);
-                        window.open(links[i], '_blank', 'noopener,noreferrer');
-                    });
-                }
+                M.contextMenuUI(ev, 8, [
+                    '.fileupload-item', '.folderupload-item', '.import-from-another-cloud', '.import-from-link',
+                    '.app-dl-hint'
+                ]);
             }
-
-            this.el.append(mCreateElement(
-                'div',
-                { class: 'flex flex-column' },
-                [
-                    mCreateElement('div', null, [
-                        mCreateElement('img', { src: `${staticpath}images/mega/empty/${imgSrc}`, class: 'h-48' }),
-                    ]),
-                    title,
-                    hint,
-                    linksBlock
-                ]
-            ));
-
-            $(this.el).fadeIn();
-            this.el.classList.remove('hidden');
         });
     }
 }

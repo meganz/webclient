@@ -1860,10 +1860,11 @@ lazy(pro, 'proplan2', () => {
 
         if (planTaxInfo) {
             if (pro.taxInfo.variant === 1) {
-                $('.tax-info', $taxInfo).text(l.t_may_appy.replace('%1', pro.taxInfo.taxName));
+                $('.tax-info', $taxInfo).removeClass('hidden')
+                    .text(l.t_may_appy.replace('%1', pro.taxInfo.taxName));
             }
             else {
-                $('.tax-info', $taxInfo).text(l.before_tax);
+                $('.tax-info', $taxInfo).addClass('hidden');
                 $('.tax-price', $taxInfo).text(l.p_with_tax
                     .replace('%1', formatCurrency(
                         planTaxInfo.taxedPrice, priceCurrency, 'narrowSymbol')
@@ -2092,20 +2093,13 @@ lazy(pro, 'proplan2', () => {
     };
 
     const fetchPlansData = () => {
-        return new Promise(resolve => {
-            pro.loadMembershipPlans(() => {
-                if (u_attr) {
-
-                    M.getStorageQuota().then(storage => {
-                        pro.proplan2.storageData = storage;
-                        resolve();
-                    });
-                }
-                else {
-                    resolve();
+        return pro.loadMembershipPlans()
+            .then(() => self.u_attr && M.getStorageQuota())
+            .then((storage) => {
+                if (storage) {
+                    pro.proplan2.storageData = storage;
                 }
             });
-        });
     };
 
     /**
@@ -2450,14 +2444,22 @@ lazy(pro, 'proplan2', () => {
 
             // They're from mega.io with a plan chosen, but they need to register first before going to /propay_x
             if (is_mobile && window.nextPage === '1' && window.pickedPlan){
-                return loadSubpage('register');
+                return loadSubPage('register');
             }
 
             loadingDialog.show('pricingReady');
             parsepage(pages.planpricing);
 
-            await fetchPlansData();
-            await fetchBusinessPlanInfo();
+            await fetchPlansData()
+                .then(fetchBusinessPlanInfo)
+                .catch((ex) => {
+                    if (page === 'pro') {
+                        loadingDialog.hide('pricingReady');
+                        throw ex;
+                    }
+                    // Left the page while loading: no error over the next page
+                    dump(ex);
+                });
 
             // Check if still on pro page
             if (page !== 'pro') {

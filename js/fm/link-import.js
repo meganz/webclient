@@ -557,7 +557,7 @@ lazy(mega, 'linkImport', () => {
                 label: l.url_import_add_links_label,
                 customContent() {
 
-                    importTarget = M.currentdirid;
+                    importTarget = M.isGalleryPage() ? M.RootID : M.currentdirid;
 
                     const container = document.createElement('div');
                     const description = document.createElement('div');
@@ -862,7 +862,7 @@ lazy(mega, 'linkImport', () => {
                     container.appendChild(description);
 
                     const importSummaryTable = document.createElement('table');
-                    importSummaryTable.className = 'grid-table import-summary';
+                    importSummaryTable.className = 'grid-table fm-dialog-table import-summary';
 
                     container.appendChild(importSummaryTable);
 

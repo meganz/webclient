@@ -325,7 +325,7 @@ MegaData.prototype.getPath = function(id) {
         }
     }
 
-    // Get path for Out-shares, Public links, Discovery, and Albums.
+    // Get path for Out-shares, Public links, and Albums.
     // This also cut off all path from invalid out-share and public-link path and return []
     if (cv && result.length > 1) {
 
@@ -338,10 +338,6 @@ MegaData.prototype.getPath = function(id) {
             }
             else if (cv.type === 'out-shares' && outShareTree[result[i]]) {
                 result[i + 1] = 'out-shares';
-                break;
-            }
-            else if (cv.type === 'gallery' && cv.nodeID === result[i]) {
-                result[i + 1] = 'discovery';
                 break;
             }
             else if (cv.type === 's4' && cv.containerID === result[i]) {
@@ -432,13 +428,6 @@ MegaData.prototype.isCustomView = function(pathOrID) {
             result.nodeID = s4path[1];
             result.subType = 'container';
         }
-    }
-    // Media discovery view
-    else if (pathOrID.startsWith('discovery')) {
-        result.type = 'gallery';
-        result.nodeID = pathOrID.replace('discovery/', '');
-        result.prefixTree = '';
-        result.prefixPath = 'discovery/';
     }
     // Albums view
     else if (pathOrID === 'albums') {
@@ -1538,14 +1527,14 @@ MegaData.prototype.moveNodes = async function(n, t, folderConflictResolution) {
                 .then(([{result, st}]) => {
                     const promises = [];
 
-                    assert(result === 0, `APIv3 ${l[16]}...rc:${result}`);
-                    assert(st && typeof st === 'string', `APIv3 ${l[16]}...st:${st}`);
+                    assert(result === 0, `rc:${result}`);
+                    assert(st && typeof st === 'string', `st:${st}`);
 
                     for (let i = nodes.length; i--;) {
                         const [{h, p}, target, root] = nodes[i];
                         const n = this.getNodeByHandle(h);
 
-                        assert(this.tnc[p] || n.h === h && n.p !== p && n.p === target, `APIv3 ${l[16]}...mv:${n.h}`);
+                        assert(this.tnc[p] || n.h === h && n.p !== p && n.p === target, `mv:${n.h}`);
 
                         const a = getAttributeChanges(n, p, target, root);
                         if (a) {
@@ -1563,6 +1552,20 @@ MegaData.prototype.moveNodes = async function(n, t, folderConflictResolution) {
                     cleanups();
 
                     return res;
+                })
+                .catch((ex) => {
+
+                    if (ex instanceof MEGAException && ex.name === 'ValidationError') {
+                        const tag = String(ex.message).split(':');
+                        const msg = `${l.rw_err_invalid_request_message} ^[${l.two_code_placeholder}>${ex.message}]`;
+
+                        msgDialog('warninga', l[135], l[47], escapeHTML(msg));
+
+                        tag[1] = tag[1].length < 5 ? tag[1] : '?';
+                        return reportError(new MEGAException(`APIv3 Clash (${tag})`));
+                    }
+
+                    throw ex;
                 })
                 .catch(tell);
         }
@@ -2206,19 +2209,6 @@ MegaData.prototype.nodeUpdated = function(n, ignoreDB) {
                 this.dynContentLoader[this.currentdirid].sync(n);
             }
 
-            // Update versioning dialog if it is open and the folder is its parent folder,
-            // the purpose of the following code is to update permisions of historical files.
-            if ($.selected && $.selected.length && window.fileversioning && fileversioning.isOpen) {
-                let parent = $.selected[0];
-
-                while ((parent = this.getNodeByHandle(parent).p)) {
-                    if (parent === n.h) {
-                        fileversioning.updateFileVersioningDialog();
-                        break;
-                    }
-                }
-            }
-
             if (n.su && mega.ui.header.contactsButton && mega.ui.header.contactsButton.hasClass('active')) {
                 delay('flyout-contact-refresh', () => {
                     if (mega.ui.flyout.name === `contact-${n.su}`) {
@@ -2326,8 +2316,6 @@ MegaData.prototype.onRenameUIUpdate = function(itemHandle, newItemName) {
         if (document.getElementById(`path_${n.h}`)) {
             delay('render:path_breadcrumbs', () => this.renderPathBreadcrumbs());
         }
-
-        mega.fileRequest.onRename(itemHandle, newItemName);
 
         // update file versioning dialog if the name of the versioned file changes.
         if (!n.t && n.tvf > 0) {
@@ -3510,6 +3498,9 @@ MegaData.prototype.createFolder = promisify(function(resolve, reject, target, na
         var sn = M.getShareNodesSync(target, null, true);
 
         if (sn.length) {
+            if (n.pwm) {
+                return reject(EACCESS);
+            }
             req.cr = crypto_makecr([n], sn, false);
             req.cr[1][0] = 'xxxxxxxx';
         }
@@ -3522,6 +3513,12 @@ MegaData.prototype.createFolder = promisify(function(resolve, reject, target, na
             .then(({st, handle}) => {
                 if (d) {
                     console.debug('Created folder %s/%s...(%s)', target, handle, n.name, st);
+                }
+
+                // The response must name the folder we just made (under target, with our key), not an existing node
+                const node = M.getNodeByHandle(handle);
+                if (node && (!node.t || node.p !== target || !node.k || a32_to_str(node.k) !== a32_to_str(n.k))) {
+                    throw EKEY;
                 }
 
                 if (M.getNodeByHandle(target).s4) {

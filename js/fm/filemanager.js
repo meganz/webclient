@@ -546,6 +546,9 @@ FileManager.prototype.fireFMDependantActions = function() {
             M.importFileLink(dl_import[0], dl_import[1], dl_import[3], dl_import[2]).catch(dump);
             self.dl_import = false;
         }
+
+        // Resume the pending save-to-MEGA; the folder picker is only available in the FM
+        tryCatch(() => mega.zipBrowser.resumePendingSave().catch(dump))();
     });
 };
 
@@ -2369,7 +2372,7 @@ FileManager.prototype.initUIKeyEvents = function() {
                 if (!M.dcd[$.selected[0]] && M.getNodeRoot(n.h) === M.RubbishID) {
                     mega.ui.mInfoPanel.show($.selected);
                 }
-                else if (n && n.t) {
+                else if (n && (n.t || M.dcd[n.h])) {
                     M.openFolder(M.onDeviceCenter || M.dcd[$.selected[0]]
                         ? mega.devices.ui.getCurrentDirPath($.selected[0])
                         : n.h);
@@ -2661,8 +2664,8 @@ FileManager.prototype.addGridUI = function(refresh) {
         var id = $(this).parent().attr('id');
         var newFavState = Number(!M.isFavourite(id));
 
-        // Handling favourites is allowed for full permissions shares only
-        if (M.getNodeRights(id) > 1 && !missingkeys[id]) {
+        // Handling favourites is allowed for full permissions nodes only, and not for in-shares
+        if (M.getNodeRights(id) > 1 && !missingkeys[id] && M.getNodeRoot(id) !== 'shares') {
             M.favourite(id, newFavState);
             return false;
         }
@@ -2913,7 +2916,7 @@ FileManager.prototype.addSelectDragDropUI = function(refresh) {
             $('body').addClass('dragging ' + ($.draggingClass || ''));
         }
 
-        $ddUIitem.draggable({
+        $ddUIitem.not('.device-item').draggable({
             start(e) {
                 if (d) {
                     console.log('draggable.start');
@@ -3192,7 +3195,7 @@ FileManager.prototype.addSelectDragDropUI = function(refresh) {
             ) {
                 h = M.currentrootid + '/' + h;
             }
-            else if (M.onDeviceCenter) {
+            else if (M.onDeviceCenter || M.dcd[n.h]) {
                 h = mega.devices.ui.getCurrentDirPath(n.h);
             }
             else if (M.dyh) {
@@ -3271,18 +3274,23 @@ FileManager.prototype.onSectionUIOpen = function(id) {
         $.hideContextMenu();
     }
 
-    // Close node Info panel if currently open as it's not applicable when switching to these areas
+    // Close node Info and versions panels if currently open as they're not applicable when switching to these areas
     if (id === 'account' || id === 'dashboard' || id === 'conversations'
         || id === 'user-management') {
 
         if (mega.ui.mInfoPanel) {
             mega.ui.mInfoPanel.hide();
         }
+        fileversioning.hide();
 
         // Hide top menus
         if (id === 'account' || id === 'dashboard') {
             mega.ui.header.closeAvatarMenu();
         }
+    }
+    else if (isAlbums) {
+        // showAlbum() closes the Info panel; this panel's downloads would read a version as an album.
+        fileversioning.hide();
     }
 
     switch (id) {
@@ -3304,9 +3312,6 @@ FileManager.prototype.onSectionUIOpen = function(id) {
             break;
         case 'albums':
             tmpId = 'gallery';
-            break;
-        case 'discovery':
-            tmpId = 'cloud-drive';
             break;
         default:
             if (M.isDynPage(id)) {
@@ -3647,6 +3652,10 @@ FileManager.prototype.initStatusBarLinks = function() {
             mega.ui.mShareDialog.init($.selected[0]);
         }
         else if (this.classList.contains('link')) {
+            if (M.isAlbumsPage(1)) {
+                mega.gallery.albums.addShare([...$.selected]);
+                return false;
+            }
             M.getLinkAction();
         }
         else if (this.classList.contains('copy-link')) {
@@ -3685,6 +3694,11 @@ FileManager.prototype.initStatusBarLinks = function() {
                 return false;
             }
 
+            if (M.isAlbumsPage(1)) {
+                mega.gallery.albums.openDialog('RemoveAlbumDialog', [...$.selected]);
+                return false;
+            }
+
             closeDialog();
             fmremove();
 
@@ -3699,7 +3713,18 @@ FileManager.prototype.initStatusBarLinks = function() {
                 return false;
             }
 
-            M.contextMenuUI(e, 1);
+            if (M.isAlbumsPage(1)) {
+                mega.gallery.albums.store[$.selected[0]].cellEl.el.dispatchEvent(new MouseEvent('contextmenu', {
+                    bubbles: true,
+                    clientX: e.clientX,
+                    clientY: e.clientY,
+                    relatedTarget: this
+                }));
+            }
+            else {
+                M.contextMenuUI(e, 1);
+            }
+
             this.classList.add('c-opened');
             if (M.isGalleryPage()) {
                 eventlog(501105);
@@ -3732,6 +3757,10 @@ FileManager.prototype.initStatusBarLinks = function() {
         }
         else if (this.classList.contains('rename')) {
             if (M.isInvalidUserStatus()) {
+                return false;
+            }
+            if (M.isAlbumsPage(1)) {
+                mega.gallery.albums.openDialog('AlbumNameDialog', $.selected[0]);
                 return false;
             }
             if (M.onDeviceCenter) {

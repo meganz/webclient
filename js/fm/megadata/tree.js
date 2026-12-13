@@ -1237,10 +1237,6 @@ MegaData.prototype.onTreeUIOpen = function(id, event, ignoreScroll) {
     if (cv) {
         target = document.querySelector(`#treea_${cv.prefixTree}${id.split('/')[1]}`);
 
-        if (target && id.startsWith('discovery')) {
-            target.classList.add('on-gallery');
-        }
-
         if (cv.type === 's4') {
             let linkName = cv.containerID;
 

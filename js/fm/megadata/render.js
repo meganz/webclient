@@ -46,6 +46,8 @@ MegaData.prototype.renderMain = function(aUpdate) {
         this.rmSetupUI(aUpdate, aUpdate ? !!$.dbOpenHandle : false);
     }
 
+    this.initShortcutsAndSelection(container, aUpdate);
+
     if (
         this.v.length &&
         mega.ui.secondaryNav &&
@@ -57,8 +59,6 @@ MegaData.prototype.renderMain = function(aUpdate) {
     else if (mega.ui.secondaryNav) {
         mega.ui.secondaryNav.extHideFilterChip();
     }
-
-    this.initShortcutsAndSelection(container, aUpdate);
 
     if (!container || typeof container === 'string') {
         this.megaRender.destroy();
@@ -160,7 +160,8 @@ MegaData.prototype.rmSetupUI = function(u, refresh) {
     };
 
     const $gridTable = $('.grid-scrolling-table');
-    const $tableItem = $('.fm-item');
+    // Version rows in the side panel have their own button handlers.
+    const $tableItem = $('.fm-item').not('.flyout-body .fm-item.version-item');
 
     $('.grid-url-arrow', $gridTable).rebind('click', function(ev) {
         return cmIconHandler.call(this, true, 'tr', ev);
@@ -389,7 +390,9 @@ MegaData.prototype.megaListRenderNode = function(aHandle) {
         }
         return false;
     }
-    const n = M.d[aHandle] || mega.infinity && M.getNodeByHandle(aHandle);
+
+    // M.dcd holds devices, which are rendered outside of it too (search results)
+    const n = M.d[aHandle] || M.dcd[aHandle] || mega.infinity && M.getNodeByHandle(aHandle);
     if (!n) {
         if (d) {
             console.warn("megaListRenderNode was called with aHandle '%s' which was not found in M.d", aHandle);

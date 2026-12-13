@@ -606,6 +606,11 @@ mega.tpw = new function TransferProgressWidget() {
         const transferId = id;
         if (!this.hasDOMRow(transferId)) {
             this.addDownloadUpload(type, (type === this.DOWNLOAD ? dl_queue : ul_queue)[queue_num]);
+
+            // Stop if the queue is empty at this position; retrying would recurse indefinitely
+            if (!this.hasDOMRow(transferId)) {
+                return;
+            }
             return this.updateDownloadUpload(type, transferId, perc, bytesLoaded, bytesTotal, kbps, queue_num);
         }
 
@@ -1433,7 +1438,7 @@ mega.tpw = new function TransferProgressWidget() {
                 this.actionRight.hidden = false;
                 this._running = true;
                 this._overquota = false;
-                this._errored = false;
+                this.errored = false;
                 return;
             }
             this.actionLeft.stateCancel();
@@ -1485,11 +1490,15 @@ mega.tpw = new function TransferProgressWidget() {
                 }
                 this.el.dataset.simpletip = this.statusText;
                 this.el.dataset.simpletipposition = 'top';
+                this.statusEl.classList.add('simpletip', 'simpletip-tc');
+                this.statusEl.dataset.simpletipposition = 'top';
             }
             else {
                 delete this.el.dataset.simpletip;
                 delete this.el.dataset.simpletipposition;
                 this.el.classList.remove('simpletip');
+                delete this.statusEl.dataset.simpletipposition;
+                this.statusEl.classList.remove('simpletip', 'simpletip-tc');
             }
         }
 
@@ -2091,9 +2100,6 @@ mega.tpw = new function TransferProgressWidget() {
             }
         });
         mBroadcaster.addListener('textEditor:open', () => {
-            scope.hideOnboarding();
-        });
-        mBroadcaster.addListener('fileversioning:open', () => {
             scope.hideOnboarding();
         });
         $(window).rebind('resize.tpw', () => {
@@ -2784,7 +2790,7 @@ mega.tpw = new function TransferProgressWidget() {
     };
     scope.canShowOnboarding = () => {
         return !(!widgetRoot || !u_attr || u_attr.since > 178e7 || !mega.ui.onboarding || $.dialog || slideshowid ||
-            fileversioning && fileversioning.isOpen || scope.isDialog || folderlink);
+            scope.isDialog || folderlink);
     };
     scope.hideOnboarding = () => {
         if (mega.ui.onboarding && mega.ui.onboarding.currentSectionName === 'tpw') {

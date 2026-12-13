@@ -801,16 +801,31 @@ lazy(T.ui, 'addFilesLayout', () => {
             });
 
             confirmBtn.addEventListener('click', () => {
-                ulmanager.abort(null);
+                // Standalone owns the entire upload queue, so abort all uploads
+                // In the webclient, the queue is shared with CD, so only abort this transfer's files
+                const standalone = self.is_transferit;
+
+                ulmanager.abort(
+                    standalone ? null : ul_queue.filter((ul) => ul.xput).map(ulmanager.getGID)
+                );
 
                 loadingDialog.show();
                 (async() => {
-                    while (ulmanager.isUploading) {
+                    while (standalone ? ulmanager.isUploading : ul_queue.some((ul) => ul.xput)) {
                         await tSleep(-1);
                     }
                 })().finally(() => {
                     this.data.files = [];
-                    T.ui.loadPage();
+
+                    // T.ui.loadPage() handles this for the standalone page,
+                    // but overlay only has a stub page, so restore the init state manually
+                    if (standalone) {
+                        T.ui.loadPage();
+                        return;
+                    }
+                    loadingDialog.hide();
+                    this.data.ko = [];
+                    this.renderAddedFiles();
                 });
             });
 
@@ -969,6 +984,8 @@ lazy(T.ui, 'addFilesLayout', () => {
                     if (T.ui.dashboardLayout) {
                         T.ui.dashboardLayout.data.refresh = true;
                     }
+                    // Skip any queued progress update that could show the hidden rows again
+                    tock++;
                     delete T.ui.ulprogress;
                     this.data.name = name;
                     this.data.files = [];

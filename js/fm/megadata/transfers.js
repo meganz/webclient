@@ -61,18 +61,72 @@ MegaData.prototype.addDownload = function(n, z, preview) {
     if (M.isInvalidUserStatus()) {
         return;
     }
-
+    let unlock = nop;
     var args = toArray.apply(null, arguments);
 
     mLoadingSpinner.show('load-add-download-nodes', l[258]);
 
     // fetch all nodes needed by M.getNodesSync
-    Promise.resolve(this.collectNodes(n))
-        .catch(reportError)
+    mutex.lock('add-download')
+        .then((rel) => {
+            unlock = rel;
+
+            let mem;
+            for (let i = dlMethod === WritableFileStreamIO && n.length; i--;) {
+                if (!(mem = MemoryIO.use(n[i].s || this.getNodeByHandle(n[i]).s))) {
+                    break;
+                }
+            }
+            const dp = preview || mem || dlmanager.showFSAPicker().catch(echo);
+
+            return Promise.allSettled([dlmanager.getMaximumDownloadSize(), dp, dbfetch.coll(n)]);
+        })
+        .then(([{value: size}, {value: fsa}]) => {
+            dlmanager.maxDownloadSize = size;
+
+            // determine if downloads should be in-browser.
+            let web = false;
+
+            // FSA may be enabled, but download-through-megasync as well - obey the latter.
+            if (fsa && !fmconfig.dlThroughMEGAsync) {
+                web = true;
+            }
+
+            // download-through-megasync may be enabled, but the user is not logged-in there
+            if (self.useMegaSync === 1) {
+                web = true;
+            }
+
+            // FSA threw an error, do not continue if download-through-megasync is not enabled.
+            if (fsa instanceof Error) {
+                web = false;
+
+                if (!fmconfig.dlThroughMEGAsync) {
+
+                    if (fsa.code !== DOMException.ABORT_ERR) {
+
+                        showToast('download', WritableFileStreamIO.eperm(fsa) || fsa.message || fsa);
+                    }
+                    return;
+                }
+            }
+
+            // No matter what, web downloads always for...
+            if (is_mobile || z || preview) {
+                web = true;
+            }
+
+            if (web) {
+                return this.addWebDownload(...args);
+            }
+
+            // let's *try* to download through megasync
+            return this.addDownloadSync(...args);
+        })
+        .catch(tell)
         .finally(() => {
             mLoadingSpinner.hide('load-add-download-nodes');
-
-            this.addDownloadSync(...args);
+            onIdle(unlock);
         });
 };
 
@@ -80,7 +134,7 @@ MegaData.prototype.addDownloadSync = function(n, z, preview) {
     var args = toArray.apply(null, arguments);
     var webdl = function() {
         dlmanager.getMaximumDownloadSize()
-            .done(function(size) {
+            .then((size) => {
                 dlmanager.maxDownloadSize = size;
 
                 M.addWebDownload.apply(M, args);
@@ -90,20 +144,6 @@ MegaData.prototype.addDownloadSync = function(n, z, preview) {
 
     // @TODO: Remove this bypass once the new download method public albums is implemented
     if (pfcol) {
-        return webdl();
-    }
-
-    if (is_mobile || !folderlink && (z || preview || !fmconfig.dlThroughMEGAsync)) {
-        return webdl();
-    }
-    // if in folder link and logged-in and download using mSync is set to 0
-    if (folderlink && u_type) {
-        if (!fmconfig.dlThroughMEGAsync) {
-            return webdl();
-        }
-    }
-
-    if (fmconfig.dlThroughMEGAsync && window.useMegaSync && useMegaSync === 1) {
         return webdl();
     }
 
@@ -220,14 +260,16 @@ MegaData.prototype.addWebDownload = function(n, z, preview, zipname) {
     var zipsize = 0;
     var entries = [];
     let quiet = false;
+    const zipNames = new Set();
+    const queuedHandles = new Set();
 
-    if (!is_extension && !preview && !z && dlMethod === MemoryIO) {
+    if (!preview && !z && (dlMethod === MemoryIO || dlMethod === WritableFileStreamIO)) {
         var nf = [], cbs = [];
         for (const i in n) {
             if (this.getNodeByHandle(n[i]).t) {
                 var nn = [], pp = {};
                 this.getDownloadFolderNodes(n[i], false, nn, pp);
-                cbs.push(this.addDownload.bind(this, nn, 0x21f9A, pp, this.getNodeByHandle(n[i]).name));
+                cbs.push(this.addWebDownload.bind(this, nn, 0x21f9A, pp, this.getNodeByHandle(n[i]).name));
             }
             else {
                 nf.push(n[i]);
@@ -315,7 +357,12 @@ MegaData.prototype.addWebDownload = function(n, z, preview, zipname) {
 
         const status = !z && mega.tpw.getRowStatus(`dl_${n.h}`);
         if (status) {
-            if (!status.complete) {
+            const {h} = n;
+            if (status.errored && !dl_queue.some((dl) => dl.id === h && !dl.zipid && !dl.cancelled)) {
+                // dlFatalError -> replace and re-download.
+                tfsheadupdate({c: `dl_${h}`});
+            }
+            else if (!status.complete) {
                 if ((status.errored || status.overquota) && !entries.length) {
                     errorStatus = status.statusText;
                 }
@@ -323,7 +370,7 @@ MegaData.prototype.addWebDownload = function(n, z, preview, zipname) {
             }
             mega.tpw.removeRow(`dl_${n.h}`);
         }
-        if (!z && mega.tpw.hasDOMRow(`dl_${n.h}`)) {
+        if (queuedHandles.has(n.h) || !z && mega.tpw.hasDOMRow(`dl_${n.h}`)) {
             continue;
         }
         var entry = {
@@ -346,6 +393,15 @@ MegaData.prototype.addWebDownload = function(n, z, preview, zipname) {
             onDownloadStart: this.dlstart.bind(this)
         };
 
+        if (z) {
+            // same-name entries (also differing only in case) would overwrite each other when the ZIP is extracted
+            entry.n = M.getSafeName(entry.n);
+            while (zipNames.has(`${entry.p}${entry.n}`.toLowerCase())) {
+                entry.n = fileconflict.getNewName(entry.n);
+            }
+            zipNames.add(`${entry.p}${entry.n}`.toLowerCase());
+        }
+
         if (self.dlpage_ph) {
             entry.ph = dlpage_ph;
         }
@@ -354,6 +410,7 @@ MegaData.prototype.addWebDownload = function(n, z, preview, zipname) {
             entry.customRequest = 'gd';
         }
 
+        queuedHandles.add(n.h);
         entries.push({node: n, entry: entry});
     }
 
@@ -1222,8 +1279,11 @@ MegaData.prototype.ulprogress = function(ul, perc, bl, bt, bps) {
                 return;
             }
 
-            // Transfer.it has its own progress UI
+            // Transfer.it has its own progress UI, and it is the only one these reach
             if (ul.xput) {
+                if (self.T && T.ui.ulprogress) {
+                    T.ui.ulprogress(ul, perc, bl, bt, bps);
+                }
                 return;
             }
             mega.tpw.updateDownloadUpload(mega.tpw.UPLOAD, gid, perc, bl, bt, bps, ul.pos, ul.starttime);
@@ -1342,6 +1402,11 @@ MegaData.prototype.ulcomplete = function(ul, h, faid) {
     tfsheadupdate({f: gid});
     mega.tpw.finishDownloadUpload(gid, ul, h);
 
+    // Small files may finish before the next progress tick, making this their only update
+    if (ul.xput && self.T && T.ui.ulprogress) {
+        T.ui.ulprogress(ul, 100, ul.size, ul.size, 0);
+    }
+
     if (ul.id && is_megadrop) {
         mega.fileRequestUpload.onItemUploadCompletion(ul.id);
     }
@@ -1356,15 +1421,7 @@ MegaData.prototype.ulfinalize = function(ul, status, h) {
         ulmanager.logger.info('finalising %s (%s)', ul.owner || ul.id, status, h, ul.promiseToInvoke, ul.wsfu, [ul]);
     }
 
-    if (ul.promiseToInvoke) {
-        ul.promiseToInvoke.resolve(h);
-        ul_queue[ul.pos] = Object.freeze({});
-        percent_megatitle();
-        return;
-    }
-
     var id = ul.id;
-    ul_queue[ul.pos] = Object.freeze({});
 
     if ($.transferprogress && $.transferprogress['ul_' + id]) {
         if (!$.transferprogress['ulc']) {
@@ -1374,7 +1431,13 @@ MegaData.prototype.ulfinalize = function(ul, status, h) {
         delete $.transferprogress['ul_' + id];
     }
 
-    if (h && !is_megadrop) {
+    ul_queue[ul.pos] = Object.freeze({});
+
+    if (ul.promiseToInvoke) {
+        ul.promiseToInvoke.resolve(h);
+        percent_megatitle();
+    }
+    else if (h && !is_megadrop) {
         // @todo better error handling..
         M.confirmNodesAtLocation(h).catch(tell);
     }
@@ -1397,6 +1460,12 @@ MegaData.prototype.ulstart = function(ul) {
     }
 
     ul.starttime = Date.now();
+
+    if (!$.transferprogress.ust) {
+        // Keep the start time to calculate average speed when no current speed is available
+        $.transferprogress.ust = ul.starttime;
+    }
+
     this.ulprogress(ul, 0, 0, 0);
     mBroadcaster.sendMessage('trk:event', 'upload', 'started');
 };
@@ -1425,9 +1494,10 @@ MegaData.prototype.showTransferToast = function showTransferToast(t_type, t_leng
             text.textContent = mega.icu.format(l.transfer_toast_added_dl, t_length);
         }
 
-        // Add (paused) to the message
+        // Add (paused) to the message, toasts only accept span markup
         if (uldl_hold || isPaused) {
-            const b = document.createElement('b');
+            const b = document.createElement('span');
+            b.className = 'font-bold';
             b.textContent = ` (${l[1651]}) `;
             text.appendChild(b);
         }

@@ -35,6 +35,15 @@ class SelectionManager2Base {
 
 
     /**
+     * Get the size of a node in the selection (Device Centre devices keep their sync type in `t`).
+     * @param {Object} node The node
+     * @returns {Number} Size in bytes
+     */
+    static getNodeSize(node) {
+        return node.t || M.dcd[node.h] ? node.tb : node.s;
+    }
+
+    /**
      * Should be implemented by classes. Would be called when scrolling is required to specific
      * node handle
      *
@@ -244,7 +253,7 @@ class SelectionManager2Base {
             const node = M.getNodeByHandle(nodeId)
                 || (M.gallery || M.albums) && mega.gallery.getNodeCache(nodeId);
             if (node) {
-                this.removing_sizes[nodeId] = node.t ? node.tb : node.s;
+                this.removing_sizes[nodeId] = SelectionManager2Base.getNodeSize(node);
             }
         }
         else if (this.debugMode) {
@@ -782,7 +791,7 @@ class SelectionManager2_DOM extends SelectionManager2Base {
                 const node = M.getNodeByHandle(n)
                     || (M.gallery || M.albums) && mega.gallery.getNodeCache(n);
                 if (node) {
-                    selectionSize += node.t ? node.tb : node.s;
+                    selectionSize += SelectionManager2Base.getNodeSize(node);
                 }
                 else if (M.dcd[n]) {
                     n = M.dcd[n];
@@ -807,7 +816,7 @@ class SelectionManager2_DOM extends SelectionManager2Base {
                 }
             }
 
-            if (selectionSize === false) {
+            if (selectionSize === false && !M.isAlbumsPage(1)) {
                 this.hideSelectionBar();
             }
             else {
@@ -859,7 +868,7 @@ class SelectionManager2_DOM extends SelectionManager2Base {
                     const node = M.getNodeByHandle(c)
                         || (M.gallery || M.albums) && mega.gallery.getNodeCache(c);
                     return pv + (node ?
-                        node.tb === undefined ? node.s : node.tb :
+                        SelectionManager2Base.getNodeSize(node) :
                         this.removing_sizes[c] || 0);
                 };
                 const removingSize = this.removing_list.reduce(cb, 0);
@@ -885,6 +894,7 @@ class SelectionManager2_DOM extends SelectionManager2Base {
         const currentNode = M.getNodeByHandle(this.currentdirid) || M.search
             || ['shares', 'out-shares', 'public-links', 'file-requests', 'faves'].includes(M.currentrootid)
             || M.currentrootid === 's4' && M.getNodeByHandle(this.currentdirid.split('/').pop())
+            || M.onDeviceCenter
             || folderlink;
 
         if (nodeList.length) {
@@ -915,13 +925,36 @@ class SelectionManager2_DOM extends SelectionManager2Base {
      * @returns {Boolean}
      */
     selectionNotification(nodeId, isAddToSelection, scrollTo = true) {
+        if (M.isAlbumsPage(1)) {
+            const handles = new Set(mega.gallery.getAlbumsHandles(this.selected_list));
+            let size = 0;
+
+            for (const h of handles) {
+                const n = mega.gallery.getNodeCache(h);
+
+                size += n && n.s || 0;
+            }
+
+            if (this.selected_list.length) {
+                this.showSelectionBar(
+                    mega.icu.format(l.selected_count, this.selected_list.length),
+                    bytesToSize(size),
+                    false
+                );
+            }
+            else {
+                this.hideSelectionBar();
+            }
+
+            return;
+        }
+
         if (
             M.chat
             || (typeof nodeId !== 'number' &&
                 !(M.getNodeByHandle(nodeId) || (M.gallery || M.albums) && mega.gallery.getNodeCache(nodeId)))
             || (M.isGalleryPage() && mega.gallery.photos && mega.gallery.photos.mode !== 'a')
             || (M.isMediaDiscoveryPage() && mega.gallery.discovery && mega.gallery.discovery.mode !== 'a')
-            || M.isAlbumsPage(1)
         ) {
             return false;
         }
@@ -935,7 +968,7 @@ class SelectionManager2_DOM extends SelectionManager2Base {
             const _getNodeSize = () => {
                 const node = M.getNodeByHandle(nodeId)
                     || (M.gallery || M.albums) && mega.gallery.getNodeCache(nodeId);
-                return node.t ? node.tb : node.s;
+                return SelectionManager2Base.getNodeSize(node);
             };
 
             if (typeof nodeId === 'number') {
@@ -974,7 +1007,7 @@ class SelectionManager2_DOM extends SelectionManager2Base {
                     if (!node) {
                         return s + 0;
                     }
-                    return s + (node.t ? node.tb : node.s);
+                    return s + SelectionManager2Base.getNodeSize(node);
                 }, 0);
                 this.showSelectionBar(
                     mega.icu.format(l.selected_count, itemsNum),
@@ -1132,7 +1165,35 @@ class SelectionManager2_DOM extends SelectionManager2Base {
 
         const isMegaList = M.dyh ? M.dyh('is-mega-list') : true;
 
-        if (isAlbums && mega.gallery.albums.grid && mega.gallery.albums.grid.timeline) {
+        if (M.isAlbumsPage(1)) {
+            const albums = this.selected_list.map(id => mega.gallery.albums.store[id]).filter(Boolean);
+            const hasSystem = albums.some(a => a.filterFn);
+
+            if (albums.some(a => a.nodes.length)) {
+                __showBtn('download');
+            }
+
+            if (!hasSystem) {
+                __showBtn('link');
+                __showBtn('delete');
+            }
+
+            if (albums.length === 1 && mega.gallery.nodesAllowSlideshow(albums[0].nodes)) {
+                __showBtn('preview');
+            }
+
+            if (albums.length === 1 && !hasSystem) {
+                __showBtn('rename');
+            }
+
+            if (albums.length === 1) {
+                __showBtn('options');
+            }
+
+            selectionLinkWrapper.querySelector('.delete').dataset.simpletip =
+                albums.length > 1 ? l.delete_albums_ctx : l.delete_album_ctx;
+        }
+        else if (isAlbums && mega.gallery.albums.grid && mega.gallery.albums.grid.timeline) {
             if (mega.gallery.albums.isPublic) {
                 __showBtn('options');
             }

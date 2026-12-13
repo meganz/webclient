@@ -725,8 +725,8 @@ function init_page() {
                     const media = (M.v || []).filter(filter);
                     let firstNode;
 
-                    if (pfcol || media.length >= 2) {
-                        firstNode = startHandle && M.d[startHandle] ||
+                    if (media.length && (pfcol || media.length >= 2)) {
+                        firstNode = startHandle && media.find((n) => n.h === startHandle) ||
                             startRandom && media[Math.floor(Math.random() * media.length)] ||
                             orderedFirst(media);
                     }
@@ -1105,6 +1105,10 @@ function init_page() {
             MegaMobileHeader.init(true);
         }
 
+        if (window.InitFileDrag) {
+            onIdle(window.InitFileDrag);
+        }
+
         mega.ui.signup.showDialog({
             showLogin: true,
             onAccountCreated(gotLoggedIn, accountData) {
@@ -1394,7 +1398,7 @@ function init_page() {
             pro.propay.init();
         }
         else {
-            pro.proplan2.initPage();
+            pro.proplan2.initPage().catch(tell);
         }
     }
     else if (page.substr(0, 7) === 'payment') {
@@ -3135,10 +3139,6 @@ function loadSubPage(tpage, event) {
         mega.rad.log('NAV', [page, tpage, !!event]);
     }
 
-    if (typeof dlPageCleanup === 'function' && tpage[0] !== '!') {
-        dlPageCleanup();
-    }
-
     if (window.slideshowid) {
         mBroadcaster.sendMessage('trk:event', 'preview', 'close-nav', tpage, slideshowid);
     }
@@ -3152,11 +3152,21 @@ function loadSubPage(tpage, event) {
         return false;
     }
 
+    // The zip browser overlays the host page and re-renders from its own popstate
+    // listener, so routing here would tear that page down from underneath it
+    if (event && mega.zipBrowser && mega.zipBrowser.ownsState(event.state)) {
+        return false;
+    }
+
     if (folderlink) {
         flhashchange = true;
     }
     else if (tpage === page) {
         return false;
+    }
+
+    if (typeof dlPageCleanup === 'function') {
+        dlPageCleanup();
     }
 
     if (M.chat && megaChatIsReady) {
@@ -3295,10 +3305,6 @@ function closeOverlays() {
 
     if ('transferItOverlay' in T.ui && T.ui.transferItOverlay.data.active) {
         T.ui.transferItOverlay.hide();
-    }
-
-    if (window.fileversioning && fileversioning.isOpen) {
-        fileversioning.closeFileVersioningDialog();
     }
 }
 

@@ -1653,6 +1653,12 @@ MegaUtils.prototype.getStorageQuota = async function() {
 MegaUtils.prototype.checkStorageQuota = function checkStorageQuota(timeout) {
     'use strict';
     delay('checkStorageQuota', function _csq() {
+
+        // Wait until the archive save finishes to avoid opening a dialog ahead of folder picker
+        if (self.zipImportPending || sessionStorage.zipimp) {
+            return M.checkStorageQuota(1000);
+        }
+
         M.getStorageQuota().then((data) => {
             if (data.percent < 100) {
                 if (ulmanager.ulOverStorageQuota) {

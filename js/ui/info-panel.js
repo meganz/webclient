@@ -69,7 +69,10 @@ lazy(mega.ui, 'mInfoPanel', () => {
             activeStats.deviceFolders[node.h] = folder;
             activeStats.heartbeat = (folder && folder.hb || node.hb || {}).ts;
         };
-        if (M.onDeviceCenter) {
+        if (M.dcd[node.h]) {
+            dcResolver(node, {});
+        }
+        else if (M.onDeviceCenter) {
             dcResolver(node, mega.devices.ui.getCurrentDirData());
         }
         else if (M.getNodeRoot(node.h) === M.InboxID) {
@@ -82,7 +85,8 @@ lazy(mega.ui, 'mInfoPanel', () => {
 
     function versionStats(selectedNodeHandles, node) {
         if (node.tvf && !mega.inLiteMode) {
-            activeStats.versionsCount += node.tvf;
+            // a file's current version counts too, as the Versions panel counts it; a folder's tvf is what is inside.
+            activeStats.versionsCount += node.tvf + (node.t ? 0 : 1);
             activeStats.versionsCurrBytes += node.t ? node.tb : node.s;
             activeStats.versionsPrevBytes += node.tvb || 0;
             if (selectedNodeHandles.length === 1) {
@@ -156,7 +160,12 @@ lazy(mega.ui, 'mInfoPanel', () => {
 
         // If all selected nodes are devices, show the generic device icon
         if (deviceCount === totalNodeCount) {
-            return { icon: 'pc' };
+            return { icon: 'pc', isDevice: true };
+        }
+
+        // A device reads as a folder through fileIcon(), keep it out of the icons below
+        if (deviceCount) {
+            return { icon: 'generic', count: Math.min(totalNodeCount, 3) };
         }
 
         // If all selected nodes are shares, show the share icon
@@ -576,7 +585,8 @@ lazy(mega.ui, 'mInfoPanel', () => {
                     if (device && handle !== device.h) {
                         prefix = `${prefix}${device.h}/`;
                     }
-                    if (handle.length === 11) {
+                    // a device handle is as long as a user one, but it is no contact
+                    if (handle.length === 11 && !M.dcd[handle]) {
                         prefix = '/fm/chat/contacts/';
                     }
                 }
@@ -593,7 +603,8 @@ lazy(mega.ui, 'mInfoPanel', () => {
             let root = '';
             let device = false;
             const nr = M.getNodeRoot(this.node.h);
-            if (M.onDeviceCenter) {
+            // a device has no ufs-path, it is always located in device centre
+            if (M.dcd[this.node.h] || M.onDeviceCenter) {
                 pathItems = mega.devices.ui.getFullPath(this.node.h);
                 root = mega.devices.rootId;
                 device = activeStats.devices[this.node.h];
@@ -762,7 +773,9 @@ lazy(mega.ui, 'mInfoPanel', () => {
                 const data = getIconForMultipleNodes(this.handles);
                 count = data.count;
                 const icon = data.icon;
-                mime = this.node.h in M.dcd ?
+
+                // Only the all-devices icon is a themed sprite, a mixed selection gets a mime one
+                mime = data.isDevice ?
                     `sprite-fm-theme icon-${icon}-filled` : `item-type-icon-90 icon-${icon}-90`;
             }
 
@@ -823,9 +836,13 @@ lazy(mega.ui, 'mInfoPanel', () => {
                         // hide it otherwise the file versioning dialog won't appear
                         if (slideshowid) {
                             slideshow(this.node.h, 1);
+
+                            // the panel takes the viewer's place without navigating, so its history
+                            // entry would reopen the preview once a later close lands back on it
+                            slideshow_dropHistoryView();
                             checkCurrentView();
                         }
-                        fileversioning.fileVersioningDialog(this.node.h);
+                        fileversioning.show([this.node.h]);
                     }
                 }
             });
@@ -1609,6 +1626,9 @@ lazy(mega.ui, 'mInfoPanel', () => {
         },
 
         eventuallyUpdateSelected() {
+            // every selection change comes through here, and the Versions panel follows it too.
+            fileversioning.eventuallyUpdateSelected();
+
             delay('infoPanel', () => {
                 if (!this.isOpen()) {
                     return;

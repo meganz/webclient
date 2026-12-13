@@ -2327,16 +2327,6 @@ accountUI.security = {
             var sessionId = el[6];
             var status = '<span class="status-label green">' + l[7665] + '</span>';    // Current
 
-            // Show if using an extension e.g. "Firefox on Linux (+Extension)"
-            if (browser.isExtension) {
-                if (el[2].startsWith('MEGEXTPWM')) {
-                    browserName += ' (MEGA Pass Ext)';
-                }
-                else {
-                    browserName += ' (+' + l[7683] + ')';
-                }
-            }
-
             // If not the current session
             if (!currentSession) {
                 if (activeSession) {
@@ -2530,21 +2520,7 @@ accountUI.fileManagement = {
                     return;
                 }
 
-                msgDialog('remove', l[1003], l[17581], l[1007], (e) => {
-
-                    if (e) {
-                        mLoadingSpinner.show('delete-all-versions', l[17147]);
-
-                        api.screq({a: 'dv'})
-                            .then(() => {
-                                M.accountData(() => fileversioning.updateVersionInfo(), false, true);
-                            })
-                            .catch(dump)
-                            .finally(() => {
-                                mLoadingSpinner.hide('delete-all-versions');
-                            });
-                    }
-                });
+                fileversioning.deleteDialog.show();
             });
         }
     },
@@ -3176,6 +3152,30 @@ accountUI.transfers = {
 
         // Migration
         this.migrate.render();
+
+        // Downloads folder.
+        if (WritableFileStreamIO.usableTODO) {
+            const elm = document.getElementById('acc_dls_folder');
+
+            if (elm) {
+                const setSelFolder = () => {
+                    elm.querySelector('.dln').textContent = mega.dld ? mega.dld.name : l.dls_folder_none;
+                };
+                if (elm.classList.contains('hidden')) {
+                    elm.classList.remove('hidden');
+                    elm.querySelector('button').addEventListener('click', () => {
+
+                        WritableFileStreamIO.showDirectoryPicker(1)
+                            .then(setSelFolder)
+                            .then(() => {
+                                mega.config.remove('dlThroughMEGAsync');
+                            })
+                            .catch(dump);
+                    });
+                }
+                setSelFolder();
+            }
+        }
     },
 
     uploadAndDownload: {
@@ -4324,29 +4324,4 @@ accountUI.vpn = {
         this.vpnPage = this.vpnPage || new VpnPage();
         this.vpnPage.show();
     }
-};
-
-accountUI.hasMobileSessions = async() => {
-    'use strict';
-
-    if (await M.getPersistentData(`${u_handle}!mapp`).catch(nop)) {
-        return true;
-    }
-
-    if (!accountUI.hasMobileSessions.res) {
-        accountUI.hasMobileSessions.res = api.req({a: 'usl', x: 1})
-            .then(({result: sessions}) => {
-                for (let i = sessions && sessions.length; i--;) {
-                    const useragent = String(sessions[i][2]).toLowerCase();
-
-                    if (useragent.startsWith('megaandroid/') || useragent.startsWith('megaios/')) {
-                        M.setPersistentData(`${u_handle}!mapp`, 1).catch(dump);
-                        return true;
-                    }
-                }
-            })
-            .catch(dump);
-    }
-
-    return accountUI.hasMobileSessions.res;
 };

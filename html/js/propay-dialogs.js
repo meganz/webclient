@@ -131,8 +131,8 @@ var astroPayDialog = {
                 return len >= 10 && len <= 18;
             case 'CO':  // Colombia - NUIP / CC / RUT
                 return len >= 6 && len <= 10;
-            case 'UY':  // Uruguay - CI
-                return len >= 6 && len <= 8;
+            case 'UY':  // Uruguay - CI / RUT
+                return len >= 6 && len <= 12;
             case 'CL':  // Chile - RUT
                 return len >= 8 && len <= 9;
             case 'IN':  // India - PAN (exactly 10)
@@ -867,6 +867,9 @@ var voucherDialog = {
 
         // Hide the loading animation
         pro.propay.hideLoadingOverlay();
+
+        // Also set by psts, which needs the FM opened
+        pro.membershipPlansCacheStale = true;
 
         // Show the success
         voucherDialog.$backgroundOverlay.removeClass('hidden').addClass('payment-dialog-overlay');
@@ -3063,6 +3066,9 @@ var addressDialog = {
             pro.usedDiscountCode = pro.propay.discountInfo.dc;
         }
 
+        // Also set by psts, which needs the FM opened
+        pro.membershipPlansCacheStale = true;
+
         if (fminitialized) {
             pro.getTargetedDiscountInfo().then((dcis) => {
                 mega.ui.header.showTargetedDiscountButton(dcis);
@@ -3248,7 +3254,7 @@ var addressDialog = {
 
                     closeStripeDialog(true);
                     delete addressDialog.paymentInProcess;
-                    pro.loadMembershipPlans(null, true);
+                    return pro.loadMembershipPlans(null, true);
                 }
 
             }).catch((ex) => {
@@ -3662,8 +3668,9 @@ var addressDialog = {
      * @param {Object} utcResult The results from the UTC call
      * @param {Boolean} isStripe A flag if 'Stripe' gateway is used
      * @param {String} saleId Saleid to check
+     * @param {Boolean} [savedCardSale] Whether the utc call sent the saved card's pmid
      */
-    processUtcResult: function(utcResult, isStripe, saleId) {
+    processUtcResult(utcResult, isStripe, saleId, savedCardSale) {
         'use strict';
 
         this.gatewayOrigin = null;
@@ -3688,8 +3695,7 @@ var addressDialog = {
                 pro.propay.hideLoadingOverlay();
                 this.showError(utcResult);
             };
-            if (saleId && pro.propay.onPropayPage() && !pro.propay.shouldShowTrial()
-                && pro.propay.usedSavedCard()) {
+            if (saleId && savedCardSale && pro.propay.onPropayPage() && !pro.propay.shouldShowTrial()) {
                 // catch before then, so a check that errors still ends in the failure dialog
                 this.recoverSavedCardSale(saleId)
                     .catch(dump)
@@ -3860,6 +3866,7 @@ var addressDialog = {
                 onIdle(() => eventlog(500518));
 
                 window.addEventListener('message', addressDialog.stripeFrameHandler, { once: true });
+                clearTimeout(pro.propay.listenRemover);
                 pro.propay.listenRemover = setTimeout(() => {
                     window.removeEventListener('message', addressDialog.stripeFrameHandler, { once: true });
                 }, 6e5); // 10 minutes
@@ -3892,8 +3899,7 @@ var addressDialog = {
         'use strict';
 
         $('iframe#stripe-widget').remove();
-        // Both callers are teardowns (pagechange + "left propay during loading"), so skip the
-        // updatePayment refresh - the propay state may already be torn down.
+        // Skip the updatePayment refresh: callers either tear propay down or refresh it themselves.
         closeStripeDialog(true, true);
 
         if (addressDialog.iframePageChangeHandler) {
@@ -4439,6 +4445,9 @@ var cardDialog = {
         cardDialog.$failureOverlay.addClass('hidden');
         cardDialog.$loadingOverlay.addClass('hidden');
         cardDialog.$dialog.removeClass('active').addClass('hidden');
+
+        // Also set by psts, which needs the FM opened
+        pro.membershipPlansCacheStale = true;
 
         // Get the selected Pro plan details
         var proNum = pro.propay.selectedProPackage[1];

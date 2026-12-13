@@ -23,6 +23,11 @@ function dlinfo(ph,key,next)
         watchdog.query('dlsize', 2100, true).catch(nop);
     }
 
+    if (self.u_type > 2 && WritableFileStreamIO.usable) {
+        // Ensure dlThroughMEGAsync is available, if configured.
+        mega.config.sync().catch(dump);
+    }
+
     if (dl_res) {
         setupSingleDownloadPage(dl_res)
             .catch(tell);
@@ -45,11 +50,26 @@ function dlinfo(ph,key,next)
     });
 }
 
+/**
+ * Shows the appropriate UI for a file link without media attributes:
+ * archive content / text editor / default file info
+ */
+function showNonMediaUI(dlPage) {
+    'use strict';
+
+    if (!is_mobile && mega.zipBrowser.canOpen(dl_node)) {
+        dlPage.updateUI(true, 'archive');
+        return;
+    }
+
+    const isText = is_text(dl_node);
+    dlPage.updateUI(isText, isText ? 'text' : null);
+}
+
 // eslint-disable-next-line complexity
 async function setupSingleDownloadPage(res) {
     'use strict';
 
-    var msg;
     var isPageRefresh = false;
     let errorData = null;
 
@@ -156,7 +176,7 @@ async function setupSingleDownloadPage(res) {
             // Init desktop UI
             dlPage.init(res);
 
-            dlmanager.getMaximumDownloadSize().done(function(size) {
+            dlmanager.getMaximumDownloadSize().then((size) => {
                 maxDownloadSize = size;
 
                 dlmanager.getResumeInfo(dlpage_ph, function(aResumeInfo) {
@@ -165,9 +185,14 @@ async function setupSingleDownloadPage(res) {
                     if (dlResumeInfo) {
                         maxDownloadSize += dlResumeInfo.byteOffset;
 
-                        dlmanager.getFileSizeOnDisk(dlpage_ph, filename).always(function(size) {
+                        dlmanager.getFileSizeOnDisk(dlpage_ph, filename, dlResumeInfo).always((size) => {
                             var perc = Math.floor(dlResumeInfo.byteOffset * 100 / fdl_filesize);
                             dlResumeInfo.byteLength = size >= 0 ? size : null;
+
+                            if (dlResumeInfo.fsh) {
+                                // we couldn't request permission without user interaction, defer.
+                                Object.defineProperty(dl_node, 'fsa', {value: dlResumeInfo.fsh, configurable: true});
+                            }
 
                             if (isPageRefresh) {
                                 if (d) {
@@ -192,7 +217,7 @@ async function setupSingleDownloadPage(res) {
                                     dlprogress(-0xbadf, perc, dlResumeInfo.byteOffset, fdl_filesize);
                                 }
                             }
-                            else {
+                            else if (!dlResumeInfo.fsh) {
                                 dlResumeInfo = false;
                                 dlmanager.remResumeInfo(dlpage_ph);
                             }
@@ -261,8 +286,7 @@ async function setupSingleDownloadPage(res) {
             }
             else {
                 // anything else
-                const isText = is_text(dl_node);
-                dlPage.updateUI(isText, isText ? 'text' : null);
+                showNonMediaUI(dlPage);
             }
         }
         else {
@@ -349,6 +373,9 @@ function dlPageStartDownload() {
         if (dlResumeInfo) {
             fdl_queue_var.byteOffset = dlResumeInfo.byteLength;
         }
+        if (dl_node.fsa) {
+            Object.defineProperty(fdl_queue_var, 'fsa', {value: dl_node.fsa, configurable: true});
+        }
         dl_queue.push(fdl_queue_var);
         dlmanager.isDownloading = true;
     }
@@ -363,6 +390,7 @@ function dlprogress(fileid, perc, bytesloaded, bytestotal,kbps, dl_queue_num)
             showProgressUI: nop,
         }
     } = mega.ui || {};
+    const {appWg} = dlPage.data || {};
 
     Object(fdl_queue_var).lastProgress =
         [fileid, perc, bytesloaded, bytestotal, kbps, dl_queue_num];
@@ -380,6 +408,11 @@ function dlprogress(fileid, perc, bytesloaded, bytestotal,kbps, dl_queue_num)
             dl_queue[dl_queue_num].st = now - 100;
         }
         dl_queue[dl_queue_num].loaded = bytesloaded;
+
+        if (appWg && appWg.isVisible && perc > 88) {
+
+            dlPage.dismissAppWidget();
+        }
     }
 
     dlPage.showProgressUI(perc);
@@ -435,57 +468,12 @@ function start_import() {
         localStorage.dlimp = JSON.stringify(dl_import);
     })();
 
-    if (u_type) {
-        loadSubPage('fm');
-        return;
-    }
-
-    let _show;
-    var dialogHeader = l[20751];
-    var dialogTxt = l[20752];
-    var dialogType = `confirmation:!^${l[209]}!${l[171]}`;
-    var buttonEventRegister = () => {
-        mega.ui.signup.showDialog({
-            showLogin: true,
-            onAccountCreated(gotLoggedIn, accountData) {
-                if (gotLoggedIn) {
-                    console.assert(u_type, 'Invalid procedure...');
-                    return start_import();
-                }
-
-                security.register.cacheRegistrationData(accountData);
-                mega.ui.signup.showLinkDialog(accountData);
-            },
-            onBack() {
-                return _show && _show();
-            }
+    requireAccountToSave()
+        .then(() => loadSubPage('fm'))
+        .catch(() => {
+            dl_import = false;
+            delete localStorage.dlimp;
         });
-    };
-
-    var buttonEventLogin = function() {
-        mega.ui.login.showRequiredDialog({minUserType: 3, skipInitialDialog: 1}).then(start_import);
-    };
-
-    _show = () => {
-        msgDialog(dialogType, l[1193], dialogHeader, dialogTxt, e => {
-            if (e) {
-                buttonEventRegister();
-            }
-            else if (e === null) {
-                dl_import = false;
-                delete localStorage.dlimp;
-            }
-            else {
-                buttonEventLogin();
-            }
-        });
-    };
-
-    if (is_mobile) {
-        _show = buttonEventLogin;
-    }
-
-    _show();
 }
 
 function dlcomplete(dl) {
@@ -499,6 +487,10 @@ function dlcomplete(dl) {
 
     if ('dlPage' in mega.ui) {
         mega.ui.dlPage.showCompleteUI();
+    }
+
+    if (dl.fsa) {
+        dlmanager.remResumeInfo(dl).dump();
     }
 
     const gid = dlmanager.getGID(dl);
@@ -599,4 +591,66 @@ function dlPageCleanup() {
             mega.tpw.clearRows(mega.tpw.DONE);
         }
     }
+}
+
+
+/**
+ * Asks a signed-out visitor to register or log in before saving to their cloud
+ * @returns {Promise} Resolves once signed in, rejects when the visitor backs out
+ */
+function requireAccountToSave() {
+    'use strict';
+
+    if (u_type) {
+        return Promise.resolve();
+    }
+
+    return new Promise((resolve, reject) => {
+        let _show;
+        const dialogType = `confirmation:!^${l[209]}!${l[171]}`;
+
+        const buttonEventRegister = () => {
+            mega.ui.signup.showDialog({
+                showLogin: true,
+                onAccountCreated(gotLoggedIn, accountData) {
+                    if (gotLoggedIn) {
+                        console.assert(u_type, 'Invalid procedure...');
+                        return resolve();
+                    }
+
+                    security.register.cacheRegistrationData(accountData);
+                    mega.ui.signup.showLinkDialog(accountData);
+                },
+                onBack() {
+                    return _show && _show();
+                }
+            });
+        };
+
+        const buttonEventLogin = () => {
+            mega.ui.login.showRequiredDialog({minUserType: 3, skipInitialDialog: 1})
+                .then(resolve)
+                .catch(reject);
+        };
+
+        _show = () => {
+            msgDialog(dialogType, l[1193], l[20751], l[20752], (e) => {
+                if (e) {
+                    buttonEventRegister();
+                }
+                else if (e === null) {
+                    reject();
+                }
+                else {
+                    buttonEventLogin();
+                }
+            });
+        };
+
+        if (is_mobile) {
+            _show = buttonEventLogin;
+        }
+
+        _show();
+    });
 }

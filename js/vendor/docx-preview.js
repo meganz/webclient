@@ -3495,7 +3495,9 @@ section.${c}>footer { z-index: 1; }
                 case DomType.VmlPicture:
                     return this.renderVmlPicture(elem);
                 case DomType.VmlElement:
-                    return this.renderVmlElement(elem);
+                    // SVG is rejected later so don't add it.
+                    // return this.renderVmlElement(elem);
+                    return document.createTextNode("\u{1F95A}");
                 case DomType.MmlMath:
                     return this.renderContainerNS(elem, ns.mathML, "math", { xmlns: ns.mathML });
                 case DomType.MmlMathParagraph:

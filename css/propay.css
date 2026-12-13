@@ -1262,6 +1262,27 @@
     justify-content: space-between;
     align-items: center;
 }
+#propay .right-block .plan-card .flexi-activation-banner {
+    margin-top: 24px;
+    font: var(--mobile-font-caption-large-regular);
+}
+#propay .right-block .plan-card .flexi-activation-breakdown {
+    display: grid;
+    gap: 8px;
+    padding: 16px 12px;
+    border-radius: var(--mobile-border-radius-medium);
+    background: var(--mobile-surface-1);
+    font: var(--text-inter-400-12);
+    color: var(--mobile-text-secondary);
+}
+#propay .right-block .plan-card .flexi-activation-breakdown .breakdown-row {
+    display: grid;
+    grid-template-columns: 1fr auto;
+    gap: 12px;
+}
+#propay .right-block .plan-card .flexi-activation-breakdown .value {
+    white-space: nowrap;
+}
 #propay .right-block .plan-card .pricing .pricing-element .due-now {
     font: var(--text-inter-600-16);
     color: var(--text-color-high);

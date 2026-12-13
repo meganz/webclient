@@ -56,6 +56,18 @@
 .selection-status-bar .selection-bar-col {
     font: var(--mobile-font-caption-large-semibold);
 }
+.selection-status-bar .selection-bar-clear {
+    display: flex;
+    margin-inline-start: 8px;
+    padding: 0;
+    border: 0;
+    background: none;
+    color: inherit;
+    cursor: pointer;
+}
+.selection-status-bar .selection-bar-clear i {
+    --mask-color: currentcolor;
+}
 
 .selection-links-wrapper {
     border-inline-start: 1px solid var(--mobile-border-strong);

@@ -709,7 +709,7 @@ lazy(mega, 'wsuploadmgr', () => {
     class WsUploadMgr {
         constructor() {
             this.fileno = 0;
-            this.seconds = 0;
+            this.seconds = 1;
             this.refreshing = false;
             this.logger = new MegaLogger(`WsUploadMgr(${makeUUID().slice(-16)})`, false, logger);
 

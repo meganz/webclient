@@ -2039,7 +2039,6 @@ BusinessAccountUI.prototype.showExp_GraceUIElements = function() {
         return;
     }
 
-    let otps = null;
     const showBanner = (opts = {}) => {
         const { name, msgText, ctaText, title, type, closeBtn, onClick, onClose } = opts;
         const stop = (ev) => {
@@ -2110,7 +2109,7 @@ BusinessAccountUI.prototype.showExp_GraceUIElements = function() {
     };
 
     if ((u_attr.b && u_attr.b.m || u_attr.pf) && (!u_attr["^buextra"] || sessionStorage.buextra)) {
-        otps = {
+        const nextTierOpts = {
             name: 'business-next-tier',
             ctaText: u_attr.pf ? l.read_more : '',
             msgText: l.additional_storage_usage_msg,
@@ -2127,12 +2126,12 @@ BusinessAccountUI.prototype.showExp_GraceUIElements = function() {
         };
 
         if (sessionStorage.buextra) {
-            showBanner(otps);
+            showBanner(nextTierOpts);
         }
         else {
             M.accountData((account) => {
                 if (account.space_bus_ext || account.tfsq_bus_ext) {
-                    showBanner(otps);
+                    showBanner(nextTierOpts);
                     sessionStorage.buextra = 1;
                     mega.attr.set('buextra', 1, -2, 0);
                 }
@@ -2149,7 +2148,7 @@ BusinessAccountUI.prototype.showExp_GraceUIElements = function() {
         return false;
     }
 
-    otps = {
+    const otps = {
         name: 'grace-business',
         closeBtn: false,
         ctaText: l.reactivate_account,

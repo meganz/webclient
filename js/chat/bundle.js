@@ -7233,9 +7233,9 @@ class ContactButton extends _mixins2__.u9 {
               } else {
                 M.inviteContact(M.u[u_handle].m, email);
                 const title = l[150];
-                const msg = l[5898].replace('[X]', email);
+                const msg = l[5898].replace('[X]', escapeHTML(email));
                 closeDialog();
-                msgDialog('info', title, msg.replace('[X]', email));
+                msgDialog('info', title, msg);
               }
             }).catch(() => {
               const {
@@ -29974,7 +29974,7 @@ class Contact extends AbstractGenericMessage {
   constructor(...args) {
     super(...args);
     this.DIALOG = {
-      ADDED: addedEmail => msgDialog('info', l[150], l[5898].replace('[X]', addedEmail)),
+      ADDED: addedEmail => msgDialog('info', l[150], l[5898].replace('[X]', escapeHTML(addedEmail))),
       DUPLICATE: () => msgDialog('warningb', '', l[17545])
     };
   }
@@ -29993,8 +29993,21 @@ class Contact extends AbstractGenericMessage {
   _doAddContact(contactEmail) {
     return M.inviteContact(M.u[u_handle] ? M.u[u_handle].m : u_attr.email, contactEmail);
   }
-  _handleAddContact(contactEmail) {
+  async _handleAddContact(handle, cardEmail) {
     let _this$props$chatRoom;
+    let contactEmail = await M.syncContactEmail(handle, true).catch(nop);
+    if (!contactEmail) {
+      const owner = await api.req({
+        a: 'uk',
+        u: cardEmail
+      }).then(({
+        result
+      }) => result.u).catch(nop);
+      if (owner !== handle) {
+        return msgDialog('warninga', '', l.invalid_invitation_sent);
+      }
+      contactEmail = cardEmail;
+    }
     if ((_this$props$chatRoom = this.props.chatRoom) != null && _this$props$chatRoom.isAnonymous()) {
       return this._doAddContact(contactEmail).then(addedEmail => this.DIALOG.ADDED(addedEmail)).catch(this.DIALOG.DUPLICATE);
     }
@@ -30076,7 +30089,7 @@ class Contact extends AbstractGenericMessage {
     })), u_type && u_type > 2 && contact.u !== u_handle && !HAS_RELATIONSHIP && !is_eplusplus && REaCt()().createElement(dropdowns.DropdownItem, {
       icon: "sprite-fm-mono icon-add",
       label: l[71],
-      onClick: () => this._handleAddContact(contactEmail)
+      onClick: () => this._handleAddContact(contact.u, contactEmail)
     }), this._getContactDeleteButton(message)));
   }
   getContents() {
@@ -30098,12 +30111,11 @@ class Contact extends AbstractGenericMessage {
       if (!M.u[contact.u]) {
         M.u.set(contact.u, new MegaDataObject(MEGA_USER_STRUCT, {
           'u': contact.u,
-          'name': contact.name,
-          'm': contact.email ? contact.email : contactEmail,
+          'name': '',
+          'm': '',
           'c': undefined
         }));
-      } else if (M.u[contact.u] && !M.u[contact.u].m) {
-        M.u[contact.u].m = contact.email ? contact.email : contactEmail;
+        M.syncUsersFullname(contact.u).catch(dump);
       }
       contacts = [...contacts, REaCt()().createElement("div", {
         key: contact.u
@@ -30119,7 +30131,7 @@ class Contact extends AbstractGenericMessage {
         contact: M.u[contact.u]
       }) : null, REaCt()().createElement("div", {
         className: "user-card-email selectable-txt"
-      }, contactEmail)), REaCt()().createElement("div", {
+      }, M.u[contact.u].m)), REaCt()().createElement("div", {
         className: "message shared-data"
       }, REaCt()().createElement("div", {
         className: "data-block-view semi-big"

@@ -10,7 +10,7 @@ export default class Contact extends AbstractGenericMessage {
         ADDED: addedEmail =>
             // `Contact invited`
             // `The user has been invited and will appear in your contact list once accepted.`
-            msgDialog('info', l[150], l[5898].replace('[X]', addedEmail)),
+            msgDialog('info', l[150], l[5898].replace('[X]', escapeHTML(addedEmail))),
         DUPLICATE: () =>
             // `Invite already sent, waiting for response.`
             msgDialog('warningb', '', l[17545])
@@ -32,7 +32,19 @@ export default class Contact extends AbstractGenericMessage {
         return M.inviteContact(M.u[u_handle] ? M.u[u_handle].m : u_attr.email, contactEmail);
     }
 
-    _handleAddContact(contactEmail) {
+    async _handleAddContact(handle, cardEmail) {
+        // the card's e-mail is sender-supplied, prefer the one the API has for this user
+        let contactEmail = await M.syncContactEmail(handle, true).catch(nop);
+
+        if (!contactEmail) {
+            // not known to us: only invite the card's address if the API maps it to the card's user
+            const owner = await api.req({ a: 'uk', u: cardEmail }).then(({ result }) => result.u).catch(nop);
+            if (owner !== handle) {
+                return msgDialog('warninga', '', l.invalid_invitation_sent);
+            }
+            contactEmail = cardEmail;
+        }
+
         // Anonymous view -> no `M.opc` available for this state; invoke directly contact request.
         // Render the resulting message dialog (`The user has been invited [...]` or `Invite already sent [...]`)
         // based on the actual API response.
@@ -145,7 +157,7 @@ export default class Contact extends AbstractGenericMessage {
                         <DropdownItem
                             icon="sprite-fm-mono icon-add"
                             label={l[71] /* `Add contact` */}
-                            onClick={() => this._handleAddContact(contactEmail)}
+                            onClick={() => this._handleAddContact(contact.u, contactEmail)}
                         />
                     )}
 
@@ -171,18 +183,15 @@ export default class Contact extends AbstractGenericMessage {
             const contact = M.u && v.u in M.u && M.u[v.u].m ? M.u[v.u] : v;
             const contactEmail = contact.email ? contact.email : contact.m;
 
+            // never cache the sender-supplied e-mail or name as this user's, load the real name instead
             if (!M.u[contact.u]) {
                 M.u.set(contact.u, new MegaDataObject(MEGA_USER_STRUCT, {
                     'u': contact.u,
-                    'name': contact.name,
-                    'm': contact.email ? contact.email : contactEmail,
+                    'name': '',
+                    'm': '',
                     'c': undefined
                 }));
-            }
-            else if (M.u[contact.u] && !M.u[contact.u].m) {
-                // if already added from group chat...add the email,
-                // since that contact got shared in a chat room
-                M.u[contact.u].m = contact.email ? contact.email : contactEmail;
+                M.syncUsersFullname(contact.u).catch(dump);
             }
 
             contacts = [
@@ -200,7 +209,8 @@ export default class Contact extends AbstractGenericMessage {
                                 <ContactVerified className="right-align" contact={M.u[contact.u]}/> :
                                 null
                             }
-                            <div className="user-card-email selectable-txt">{contactEmail}</div>
+                            {/* only an address we know is this user's, not the one the card claims */}
+                            <div className="user-card-email selectable-txt">{M.u[contact.u].m}</div>
                         </div>
                     }
                     <div className="message shared-data">

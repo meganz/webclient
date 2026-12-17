@@ -87,6 +87,7 @@ module.exports = function(config) {
         'js/fm/megadata/transfers.js',
         'js/fm/megadata/tree.js',
         'js/fm/fileTextEditor.js',
+        'js/fm/fileconflict.js',
         'js/tlvstore.js',
         'js/crypto.js',
         'js/megaPromise.js',

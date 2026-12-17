@@ -762,6 +762,14 @@
     transform: rotate(180deg);
 }
 
+#propay .left-block > .propay-banner {
+    margin: -20px 0 0;
+}
+
+#propay .left-block > .propay-banner > .banner {
+    border-radius: 8px;
+}
+
 #propay .left-block h1.plan-name {
     display: inline-block;
 }

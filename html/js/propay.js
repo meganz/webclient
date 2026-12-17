@@ -231,7 +231,7 @@ pro.propay = {
         'use strict';
 
         reasons = reasons || this.blockFlow();
-        $('.error', this.$page).removeClass('error');
+        $('.error:not(.banner)', this.$page).removeClass('error');
         pro.propay.billing.showErrors();
 
         if (reasons === true) {
@@ -3937,6 +3937,17 @@ pro.propay = {
 
         this.initSkItems();
         this.$page = $('#propay');
+
+        // S4 trial-expired banner when coming from expiry dialog
+        if (sessionStorage.s4exptrupg) {
+            delete sessionStorage.s4exptrupg;
+
+            if (this.$page[0] && 'main' in s4) {
+                s4.main.renderExpiredPropayBanner(
+                    this.$page[0].querySelector('.back-header-wrapper')
+                );
+            }
+        }
         this.skItems.footers.startLoad();
         this.skItems.rightBlock.startLoad();
 

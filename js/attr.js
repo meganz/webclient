@@ -1421,6 +1421,10 @@
         uaPacketParserHandler['^!enotif'] = function() {
             mega.enotif.handleAttributeUpdate();
         };
+        // The s4 attribute update to track trial ending
+        uaPacketParserHandler.s4 = function() {
+            mBroadcaster.sendMessage('attr:s4');
+        };
         uaPacketParserHandler['^!webtheme'] = function(userHandle) {
 
             mega.attr.get(userHandle, 'webtheme', -2, 1, function(res, ctx) {

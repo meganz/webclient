@@ -2116,7 +2116,8 @@ class SfuClient {
         let keyData = key.key;
         let promises = [];
         for (let peer of this.peers.values()) {
-            if (!peer.lastKeySent || peer.lastKeySent !== key) {
+            // peers that failed verification never get a key
+            if (!peer.sessKeyUnverified && (!peer.lastKeySent || peer.lastKeySent !== key)) {
                 promises.push(peer.encryptKey(keyData));
                 peer.lastKeySent = key;
             }
@@ -2124,8 +2125,19 @@ class SfuClient {
         if (promises.length === 0) {
             return;
         }
-        let results = await Promise.all(promises);
-        this.send({ a: "KEY", id: key.id & 0xff, data: results });
+        // a peer whose key can't be encrypted (verification failed mid-batch) must not drop the key for the others
+        const results = [];
+        for (const res of await Promise.allSettled(promises)) {
+            if (res.status === 'fulfilled') {
+                results.push(res.value);
+            }
+            else {
+                this.logError("encryptAndSendLastKeyToAllPeers: key not sent to a peer:", res.reason);
+            }
+        }
+        if (results.length) {
+            this.send({ a: "KEY", id: key.id & 0xff, data: results });
+        }
     }
     async msgKey(msg) {
         const peer = this.peers.get(msg.from);
@@ -2139,7 +2151,15 @@ class SfuClient {
         }
         const keyId = msg.id;
         this.assert(!isNaN(keyId) && (keyId >= 0) && (keyId < 256));
-        const key = await peer.decryptKey(msg.key);
+        if (peer.sessKeyUnverified) {
+            return; // never take a key from a peer that failed verification
+        }
+        const key = await peer.decryptKey(msg.key).catch((ex) => {
+            this.logError("msgKey: key from a peer not accepted:", ex);
+        });
+        if (!key) {
+            return;
+        }
         this.xorWithCallKeyIfNeeded(key);
         this.cryptoWorker.postMessage(['dk', msg.from, keyId, key]);
     }
@@ -4635,12 +4655,22 @@ class Peer {
     get isLeavingCall() { return this.isLeaving; }
     async verifyAndDeriveSharedSessKey(pubKey) {
         const pms = this.sessSharedKey = newPromiseWithResolvers();
+        pms.catch(nop); // awaiting callers handle a rejection
         const items = pubKey.split(':');
         if (items.length !== 2) {
-            throw new Error(`Bad pubkey format from peer ${this.userId}:${this.cid}`);
+            const msg = `Bad pubkey format from peer ${this.userId}:${this.cid}`;
+            this.sessKeyUnverified = true;
+            this.client.logError(msg);
+            pms.reject(msg);
+            return;
         }
         if (!(await this.client.app.verifySignature(`sesskey|${this.client.callId}|${this.cid}|${items[0]}`, items[1], this.userId))) {
-            pms.reject(`Pubkey signature verification failed for peer ${this.userId}:${this.cid}`);
+            // never derive a session key from an unverified pubkey, it may be the SFU's
+            const msg = `Pubkey signature verification failed for peer ${this.userId}:${this.cid}`;
+            this.sessKeyUnverified = true;
+            this.client.logError(msg);
+            pms.reject(msg);
+            return;
         }
         this.sessSharedKey = await this.deriveSharedKey(items[0]);
         pms.resolve(this.sessSharedKey);
@@ -4700,7 +4730,7 @@ class Peer {
         return [this.cid, encKey];
     }
     encryptAndSendLastKey() {
-        if (!this.client.sentAv) {
+        if (!this.client.sentAv || this.sessKeyUnverified) {
             return;
         }
         const key = this.client._newestSendKey;
@@ -4711,7 +4741,8 @@ class Peer {
         this.encryptKey(key.key)
             .then((info) => {
             this.client.send({ a: "KEY", id: key.id & 0xff, data: [info] });
-        });
+        })
+            .catch((ex) => this.client.logError("encryptAndSendLastKey: key not sent to a peer:", ex));
     }
     async decryptKey(key) {
         let sharedKey = this.sessSharedKey;

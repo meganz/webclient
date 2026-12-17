@@ -333,27 +333,25 @@
         }
     }
 
-    function addUpload(files, emptyFolders) {
-        const dropTo = $.onDroppedTreeFolder;
-        const dropDialog = $.onDroppedTarget;
-        delete $.onDroppedTreeFolder;
-        delete $.onDroppedTarget;
+    function addUpload(files, emptyFolders, dropDest) {
+        const dropTo = dropDest.h;
+        const dropDialog = dropDest.tab && {tab: dropDest.tab, dir: dropDest.dir};
 
         const straight = $.doStraightUpload || Object(window.fmconfig).ulddd
-            || M.currentrootid === M.RubbishID || files.length === 0;
+            || dropDest.rootid === M.RubbishID || files.length === 0;
 
         delete $.doStraightUpload;
-        console.assert(M.isFileDragPage(page) || window.fminitialized, 'check this...');
+        console.assert(M.isFileDragPage(dropDest.page) || window.fminitialized, 'check this...');
 
-        if (M.InboxID && M.currentrootid && (M.currentrootid === M.InboxID
-            || M.getNodeRoot(M.currentdirid.split('/').pop()) === M.InboxID)) {
+        if (M.InboxID && dropDest.rootid && (dropDest.rootid === M.InboxID
+            || M.getNodeRoot(String(dropDest.dirid).split('/').pop()) === M.InboxID)) {
 
             msgDialog('error', l[882], l.upload_to_restricted_folder, l.upload_to_backup_info);
             return false;
         }
 
         if (dropDialog) {
-            if (dropTo || straight || M.isFileDragPage(page)) {
+            if (dropTo || straight || M.isFileDragPage(dropDest.page)) {
                 M.addUpload(files, false, emptyFolders, dropTo);
                 return start_upload();
             }
@@ -361,25 +359,31 @@
         }
 
         // Check for any files the gallery is interested in
-        if (M.currentCustomView
+        if (dropDest.view
             && files.some(f => M.isGalleryImage({name: f.name, s: f.size}) || MediaInfoLib.isFileSupported(f))) {
 
-            if (M.currentCustomView.type === 'gallery') {
+            if (dropDest.view.type === 'gallery') {
                 $.mediaUpload = true;
             }
-            else if (M.currentCustomView.type === 'albums') {
-                $.albumUpload = mega.gallery.albums.getUploadTarget();
+            else if (dropDest.view.type === 'albums') {
+                $.albumUpload = dropDest.album;
             }
         }
 
-        if (M.isFileDragPage(page) || straight) {
-            let target;
-            if ($.albumUpload || M.isAlbumsPage()) {
+        if (M.isFileDragPage(dropDest.page) || straight) {
+            let target = dropDest.dirid;
+            if ($.albumUpload || M.isAlbumsPage(0, dropDest.dirid)) {
                 // Albums are not a valid upload target
-                target = M.lastSeenCloudFolder || M.RootID;
+                target = dropDest.cloud || M.RootID;
 
                 if ($.albumUpload) {
                     mega.gallery.albums.handleUploadToAlbum();
+                }
+            }
+            else if (!String(target).startsWith('chat')) {
+                target = M.isCustomView(target).nodeID || target;
+                if (String(target).length !== 8 && String(target).length !== 11) {
+                    target = dropDest.cloud || M.RootID;
                 }
             }
             M.addUpload(files, false, emptyFolders, target);
@@ -519,11 +523,7 @@
             }
 
             var target;
-            if ($.onDroppedTreeFolder) {
-                target = $.onDroppedTreeFolder;
-                delete $.onDroppedTreeFolder;
-            }
-            else if (M.currentCustomView) {
+            if (M.currentCustomView) {
                 target = M.currentCustomView.nodeID;
             }
             else if (String(M.currentdirid).length !== 8) {
@@ -739,10 +739,17 @@
                 return true;
             }
         };
-        if (dropTo) {
-            $.onDroppedTreeFolder = dropTo.h;
-            $.onDroppedTarget = {tab: dropTo.tab, dir: dropTo.dir};
-        }
+        const dropSnapshot = {
+            h: dropTo.h,
+            tab: dropTo.tab,
+            dir: dropTo.dir,
+            page,
+            dirid: M.currentdirid,
+            rootid: M.currentrootid,
+            view: M.currentCustomView,
+            cloud: M.lastSeenCloudFolder,
+            album: M.currentCustomView && M.currentCustomView.type === 'albums' && mega.gallery.albums.getUploadTarget()
+        };
 
         factory.require('file-list').getFileList(e, filter)
             .then((files) => {
@@ -754,15 +761,12 @@
                 }
 
                 if (!e.dataTransfer) {
-                    $.doStraightUpload = String(M.currentdirid) !== 'recents';
+                    $.doStraightUpload = String(dropSnapshot.dirid) !== 'recents';
                 }
-                addUpload(files, files.empty);
+                addUpload(files, files.empty, dropSnapshot);
             })
             .catch(tell)
             .finally(() => {
-                delete $.onDroppedTreeFolder;
-                delete $.onDroppedTarget;
-
                 if (self.InitFileDrag) {
                     const $fileAndFolderUploadWrap = $('.fm-right-header');
                     const html = `

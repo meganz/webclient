@@ -49,6 +49,9 @@ pro.propay = {
 
     paymentButtons: new Set(['stripeGP', 'stripeAP']),
 
+    // ECP and Stripe: the API cancels a VPN or Pass sub on these when a plan including it is bought
+    autoCancelGateways: new Set([16, 19]),
+
     // Account levels the user accepted "no trial" on this session; cleared on full reload.
     ignoreTrial: new Set(),
 
@@ -1144,7 +1147,7 @@ pro.propay = {
         'use strict';
 
         pro.propay.checkCurrentFeatureStatus(featureNum)
-            .then(({currentSub, currentSubMobile}) => {
+            .then(({currentSub}) => {
 
                 if (!shouldShowWarning) {
                     // A trial sub too: it renews into a paid one, and a failed renewal is still retried
@@ -1179,7 +1182,7 @@ pro.propay = {
                         const strings = pro.propay.warningStrings[featureNum];
                         this.title = title || strings.added_title;
                         const text = body || pro.propay.getHeldSubsBody(
-                            !!currentSubMobile,
+                            [currentSub],
                             strings.auto_cancel_text,
                             strings.to_disable_text
                         );
@@ -1200,7 +1203,10 @@ pro.propay = {
 
                 loadingDialog.hide('propayReady');
                 dialog.show();
-            }).catch(() => resolve(0));
+            }).catch((ex) => {
+                pro.log('checkStatusAndShowDialog: held VPN/Pass sub check failed, warning skipped', ex);
+                resolve(0);
+            });
     },
 
     async handleMultipleFeatures(userFeatures) {
@@ -1261,11 +1267,11 @@ pro.propay = {
                                 .replace('%1', feature1Name)
                                 .replace('%2', feature2Name);
 
-                            const storeSub = validFeatures.some(f =>
-                                pro.propay.checkUserFeature(planNumsByName[f]).currentSubMobile);
+                            const subs = [planNumsByName.vpn, planNumsByName.pwm].map(n =>
+                                pro.propay.checkUserFeature(n).currentSub);
 
                             body = pro.propay.getHeldSubsBody(
-                                storeSub,
+                                subs,
                                 l.vpn_pwm_auto_cancel_on_purchase,
                                 l.already_have_two_features_b
                                     .replace('%1', feature1Name)
@@ -1281,7 +1287,10 @@ pro.propay = {
                             featureNum = pro.propay.planNumsByName[feature];
                         }
                         pro.propay.checkStatusAndShowDialog(featureNum, shouldShowWarning, title, body, resolve);
-                    }).catch(() => resolve(0));
+                    }).catch((ex) => {
+                        pro.log('checkMultiFeatures: held VPN/Pass subs check failed, warning skipped', ex);
+                        resolve(0);
+                    });
                 }
             }
             else if (pro.proplan2.getUserFeature(feature)) {
@@ -1296,12 +1305,12 @@ pro.propay = {
 
     /**
      * Pick the body of the warning on a validPurchases plan's page for a user with a MEGA VPN and/or MEGA Pass sub
-     * @param {Boolean} storeSub Whether one of the subs was bought through the App Store or Google Play
+     * @param {Array<Object>} subs The uq rows of the held subs, VPN first when both are held
      * @param {String} autoCancelText Says the subs are cancelled automatically when this plan is bought
      * @param {String} cancelText Asks the user to cancel the subs
      * @returns {String} The body to show
      */
-    getHeldSubsBody(storeSub, autoCancelText, cancelText) {
+    getHeldSubsBody(subs, autoCancelText, cancelText) {
         'use strict';
 
         // Mini plans act as non-Pro, so buying one does not cancel a VPN or Pass sub
@@ -1309,8 +1318,20 @@ pro.propay = {
             return cancelText;
         }
 
-        // The API cancels a web sub when this plan is bought, but a store sub must be cancelled there
-        return storeSub ? l.warning_has_subs_with_3p : autoCancelText;
+        const notAutoCancelled = subs.filter(({gwid}) => !pro.propay.autoCancelGateways.has(gwid));
+        if (!notAutoCancelled.length) {
+            return autoCancelText;
+        }
+
+        const inStores = notAutoCancelled.every(({gwid}) => gwid === 2 || gwid === 3);
+        if (inStores && notAutoCancelled.length < subs.length) {
+            return pro.propay.autoCancelGateways.has(subs[0].gwid)
+                ? l.vpn_auto_cancel_pwm_in_store
+                : l.pwm_auto_cancel_vpn_in_store;
+        }
+
+        // A store sub must be cancelled in the store; cancelText asks for the rest, and for both if mixed
+        return inStores ? l.warning_has_subs_with_3p : cancelText;
     },
 
     /**

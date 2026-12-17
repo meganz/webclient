@@ -1116,6 +1116,7 @@ mBroadcaster.once('boot_done', function populate_l() {
         'terms#recPaiSub': "https://mega.io/terms#RecurringPaidSubscriptions",
         'terms#ref': "https://mega.io/terms#Refunds",
         'p-s/p-b/c-s': "https://help.mega.io/plans-storage/payments-billing/cancel-subscription",
+        'p-s/p-b/c-m-s': "https://help.mega.io/plans-storage/payments-billing/cancel-mobile-subscription",
         'pricing': "https://mega.io/pricing",
         'privacy': "https://mega.io/privacy",
         'vpn': "https://mega.io/vpn",
@@ -2026,6 +2027,12 @@ mBroadcaster.once('boot_done', function populate_l() {
     l.already_have_two_features_b = escapeHTML(l.already_have_two_features_b)
         .replace('[A1]', mega_io_hyperlinks['p-s/p-b/c-s'])
         .replace('[/A1]', '</a>');
+    l.vpn_auto_cancel_pwm_in_store = escapeHTML(l.vpn_auto_cancel_pwm_in_store)
+        .replace('[A]', mega_io_hyperlinks['p-s/p-b/c-m-s'])
+        .replace('[/A]', '</a>');
+    l.pwm_auto_cancel_vpn_in_store = escapeHTML(l.pwm_auto_cancel_vpn_in_store)
+        .replace('[A]', mega_io_hyperlinks['p-s/p-b/c-m-s'])
+        .replace('[/A]', '</a>');
 
     l.stripe_card_declined_error = escapeHTML(l.stripe_card_declined_error)
         .replace('[A]', '<a href="https://help.mega.io/plans-storage/payments-billing/why-is-my-card-being-declined">')

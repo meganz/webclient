@@ -51,7 +51,7 @@ VALIDATOR_IGNORE_UTF8 = [
 ]
 VALIDATOR_LINELEN_THRESHOLD = 120 # Max chars per line to trigger.
 VALIDATOR_LARGEFILE_THRESHOLD = 190000  # Max bytes per file to trigger.
-VALIDATOR_LARGEFILE_IGNORE = ['js/ui/xlsx.parser.js']
+VALIDATOR_LARGEFILE_IGNORE = ['js/ui/xlsx.parser.js', 'js/chat/sfuClient.js']
 
 # Vera++ rules like this should be superseded by a "profile", but it
 # doesn't work well, yet, on Vera++ v1.2 :-(

@@ -821,16 +821,15 @@
                 // Folders hold no extension, hence the counter always goes at the very end of the name.
                 const num = oldName.match(/\((\d+)\)$/);
 
-                return num ? oldName.replace(/\(\d+\)$/, `(${(num[1] | 0) + 1})`) : `${oldName} (1)`;
+                return num ? oldName.replace(/\(\d+\)$/, `(${BigInt(num[1]) + 1n})`) : `${oldName} (1)`;
             }
 
             var newName;
             var idx = oldName.match(/\((\d+)\)(?:\..*?)?$/);
 
             if (idx) {
-                idx = idx[1] | 0;
-
-                newName = oldName.replace('(' + (idx++) + ')', '(' + idx + ')');
+                const end = idx.index + idx[1].length + 2;
+                newName = `${oldName.slice(0, idx.index)}(${BigInt(idx[1]) + 1n})${oldName.slice(end)}`;
             }
             else {
                 newName = oldName.split('.');

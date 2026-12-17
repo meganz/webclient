@@ -315,6 +315,50 @@
     padding: 1px 8px;
 }
 
+/* Settings. Content. Subsections. Extra info */
+
+.settings-sub-section .extra-info {
+    align-items: center;
+    border-bottom: 1px solid var(--mobile-border-subtle);
+    display: grid;
+    gap: 8px;
+    grid-template-columns: 1fr;
+    padding: 0 0 16px;
+    margin: 0 0 24px;
+    width: 100%;
+}
+
+.settings-sub-section .extra-info .header {
+    align-items: center;
+    display: flex;
+    justify-content: space-between;
+}
+
+.settings-sub-section .extra-info p {
+    color: var(--mobile-text-secondary);
+    font: var(--mobile-font-caption-large-regular);
+    margin: 0;
+    padding: 0;
+}
+
+.settings-sub-section .info-badge {
+    background: var(--mobile-notification-info);
+    border-radius: 2px;
+    color: var(--mobile-text-info);
+    font: var(--mobile-font-caption-small-regular);
+    padding: 2px 4px;
+}
+
+.settings-sub-section .extra-info a {
+    color: var(--mobile-link-primary);
+    font: var(--mobile-font-caption-large-regular);
+    text-decoration: underline;
+}
+
+.settings-sub-section .extra-info a:hover {
+    text-decoration: none;
+}
+
 
 /* Settings content */
 

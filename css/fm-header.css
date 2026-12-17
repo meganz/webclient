@@ -818,9 +818,11 @@ body.es .mega-component.menu-container.overlay-wrap.gallery-filter-menu {
 .fm-new-items-menu button.nav-elem.text-icon.full-width i.left-icon {
     --icon-size: 24px;
 }
+
 .fm-right-header.crumb-info .fm-breadcrumbs-wrapper {
-    height: 32px;
+    height: 24px;
 }
+
 .small-nav .fm-right-header .fm-header-buttons,
 .small-nav .fm-right-header .fm-header-info,
 .small-nav .fm-right-header .fm-files-view-icon,
@@ -837,10 +839,6 @@ body.es .mega-component.menu-container.overlay-wrap.gallery-filter-menu {
 }
 .small-nav .fm-right-header.no-small-content .fm-breadcrumbs-wrapper {
     margin: 0;
-}
-.fm-right-header.crumb-info.s4-spacer .fm-header-chips-and-view-buttons,
-.small-nav .fm-right-header.s4-spacer .fm-header-chips-and-view-buttons {
-    margin-top: 0;
 }
 .small-nav .fm-right-header .fm-header-chips-and-view-buttons .fm-header-grid-extra {
     height: 32px;

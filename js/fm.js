@@ -685,7 +685,7 @@ function fmtopUI() {
     mega.ui.secondaryNav.breadcrumbHolder.classList.remove('top-spacer');
     mega.ui.secondaryNav.chipsViewsWrapper.classList.remove('no-crumb', 'grid-spacer');
     mega.ui.secondaryNav.domNode.classList.remove(
-        'no-small-content', 'crumb-info', 's4-spacer', 'search-link', 'albums-grid-header'
+        'no-small-content', 'crumb-info', 'search-link', 'albums-grid-header'
     );
     mega.ui.secondaryNav.updateSmallNavButton(
         !(M.gallery === 1 || M.albums)
@@ -844,7 +844,7 @@ function fmtopUI() {
             if (subType === 'container') {
                 primary = '.fm-s4-new-bucket';
                 secondary = '.fm-s4-settings';
-                mega.ui.secondaryNav.domNode.classList.add('crumb-info', 's4-spacer');
+                mega.ui.secondaryNav.domNode.classList.add('crumb-info');
             }
             else if (subType === 'bucket') {
                 if (M.getNodeByHandle(nodeID).p === containerID) {
@@ -877,22 +877,20 @@ function fmtopUI() {
                     secondary = '.fm-new-folder';
                     tertiary = cl.isTakenDown(nodeID) ? false : '.fm-share-folder';
                 }
-                mega.ui.secondaryNav.domNode.classList.add('s4-spacer');
             }
             else if (subType === 'keys') {
                 primary = '.fm-s4-new-key';
-                mega.ui.secondaryNav.domNode.classList.add('crumb-info', 's4-spacer');
+                mega.ui.secondaryNav.domNode.classList.add('crumb-info');
             }
             else if (subType === 'policies') {
                 mega.ui.secondaryNav.breadcrumbHolder.classList.add('top-spacer');
                 mega.ui.secondaryNav.updateSmallNavButton();
-                mega.ui.secondaryNav.domNode.classList.add('s4-spacer');
                 hideChipsViews = true;
             }
             else if (subType === 'users') {
                 if (original.endsWith('users')) {
                     primary = '.fm-s4-new-user';
-                    mega.ui.secondaryNav.domNode.classList.add('crumb-info', 's4-spacer');
+                    mega.ui.secondaryNav.domNode.classList.add('crumb-info');
                 }
                 else {
                     mega.ui.secondaryNav.breadcrumbHolder.classList.add('top-spacer');
@@ -902,7 +900,7 @@ function fmtopUI() {
             else if (subType === 'groups') {
                 if (original.endsWith('groups')) {
                     primary = '.fm-s4-new-group';
-                    mega.ui.secondaryNav.domNode.classList.add('crumb-info', 's4-spacer');
+                    mega.ui.secondaryNav.domNode.classList.add('crumb-info');
                 }
                 else {
                     mega.ui.secondaryNav.breadcrumbHolder.classList.add('top-spacer');

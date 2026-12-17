@@ -378,6 +378,18 @@ function init_page() {
         return init_page();
     }
 
+    // Track account upgrade success via /s4-trial links
+    if (page.includes('/s4-trial')) {
+        sessionStorage.s4trial = 1;
+        page = page.replace('/s4-trial', '');
+        pushHistoryState(true, page);
+    }
+
+    // S4 Object storage opt-out
+    if (page === 'fm/account/s4/optout') {
+        sessionStorage.s4optout = 1;
+    }
+
     if (page.substr(0, 5) === 'file/') {
         dlid = page.substr(5, 8).replace(/[^\w-]+/g, '');
         dlkey = page.substr(14).replace(/[^\w-].+$/, '');
@@ -3347,7 +3359,10 @@ window.addEventListener('beforeunload', (ev) => {
         && Object(fmdb.pending).length && Object.keys(fmdb.pending[0] || {}).length) {
 
         setsn(currsn);
-        return confirm(l[16168]);
+        // Don't block S4 trial activation reload when fmdb.pending
+        if (!$.s4ActivationReload) {
+            return confirm(l[16168]);
+        }
     }
 
     if (mega.s4c) {

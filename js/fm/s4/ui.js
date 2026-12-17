@@ -207,9 +207,10 @@ lazy(s4, 'ui', () => {
                 else if (subType) {
                     const {s4} = M.getNodeByHandle(containerID);
                     const s = String(M.currentdirid).split('/').pop();
+                    const sub = s4 && s4[subType.charAt(0)];
 
                     type = 's4-properties';
-                    localeName = tryCatch(() => s4[subType.charAt(0)][s] && s4[subType.charAt(0)][s].n)() || s;
+                    localeName = tryCatch(() => sub && sub[s] && sub[s].n, false)() || s;
                 }
             }
 
@@ -617,14 +618,20 @@ lazy(s4, 'ui', () => {
             // Show setup dialog if user opens S4 section first time
             this.showSetupDialog();
 
+            s4.main.renderTrialBanner();
+            s4.main.showRevokeDialog();
+
             if (!this.beforePageChangeListener) {
                 this.beforePageChangeListener = mBroadcaster.addListener('beforepagechange', tpage => {
                     this.bucket = false;
                     this.publicAccess = false;
 
-                    if (!M.getNodeByHandle(tpage.split('/')[1]).s4) {
+                    // Reset for non-s4 FM pages
+                    if (tpage.substr(0, 2) === 'fm' && !M.getNodeByHandle(tpage.split('/')[1]).s4) {
                         mBroadcaster.removeListener(this.beforePageChangeListener);
                         delete this.beforePageChangeListener;
+
+                        s4.main.removeTrialBanner();
 
                         for (const list of Object.values(this.lists)) {
                             if (list instanceof this.classes.S4List) {

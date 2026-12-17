@@ -1303,6 +1303,11 @@ mBroadcaster.addListener('mega:openfolder', SoonFc(300, function(id) {
             $banner.addClass('visible');
         }
     }
+
+    // Show S4 Trial expiry banner if needed
+    if ('main' in s4) {
+        s4.main.renderExpTrialBanner();
+    }
 }));
 
 /**

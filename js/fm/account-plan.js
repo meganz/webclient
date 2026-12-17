@@ -76,6 +76,11 @@ accountUI.plan = {
             this.renderAccountDetails($planContent, account);
             this.renderFeatureBlocks($planContent, account);
 
+            // S4 free-trial promo
+            if ('main' in s4) {
+                s4.main.renderTrialSettingsInfo($('.acc-storage-space', $planContent)[0]);
+            }
+
             /* achievements */
             if (!account.maf ||
                 (u_attr.p === pro.ACCOUNT_LEVEL_BUSINESS && u_attr.b && u_attr.b.m) ||

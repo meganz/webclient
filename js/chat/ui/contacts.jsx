@@ -218,10 +218,10 @@ export class ContactButton extends ContactAwareComponent {
                                         // `Contact invited`
                                         const title = l[150];
                                         // `User has been invited and will appear in your contact list once accepted.`
-                                        const msg = l[5898].replace('[X]', email);
+                                        const msg = l[5898].replace('[X]', escapeHTML(email));
 
                                         closeDialog();
-                                        msgDialog('info', title, msg.replace('[X]', email));
+                                        msgDialog('info', title, msg);
                                     }
                                 })
                                 .catch(() => {

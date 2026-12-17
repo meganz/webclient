@@ -501,14 +501,18 @@ function setContactLink($container) {
     });
 }
 
-/**Show Contact VS User difference dialog */
-function contactVsUserDialog() {
+/**
+ * Show Contact VS User difference dialog
+ * @param {String} [prefill] Prefill the Add contact email input
+ * @returns {void} void
+ */
+function contactVsUserDialog(prefill) {
     "use strict";
     var $dialog = $('.add-reassign-dialog.user-management-dialog');
 
     $('.dif-dlg-contact-add-btn', $dialog).rebind('click.dlg', function addContactClickHandler() {
         closeDialog();
-        return contactAddDialog(null, true);
+        return contactAddDialog(null, true, prefill);
     });
 
     $('button.js-close', $dialog).rebind('click.dlg', function closeClickHandler() {
@@ -559,7 +563,7 @@ function contactAddDialog(close, dontWarnBusiness, prefill) {
     // Check if this is a business master, then Warn him about the difference between Contact and User
     if (!dontWarnBusiness) {
         if (u_attr && u_attr.b && u_attr.b.m && u_attr.b.s !== -1) {
-            return contactVsUserDialog();
+            return contactVsUserDialog(prefill);
         }
     }
 

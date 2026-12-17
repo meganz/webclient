@@ -230,7 +230,10 @@ accountUI.renderAccountPage = function(account) {
 
             accountUI.vpn.init();
             break;
-        case '/fm/account/s4':
+        case '/fm/account/s4': {
+            const optOut = subSectionId === 'optout' || sessionStorage.s4optout;
+            delete sessionStorage.s4optout;
+
             if (!accountUI.s4 || !u_attr.s4) {
                 loadSubPage('fm/account');
                 return false;
@@ -238,7 +241,13 @@ accountUI.renderAccountPage = function(account) {
             $('.fm-account-s4').removeClass('hidden');
             sectionClass = 's4';
             accountUI.s4.init();
+
+            if (optOut) {
+                accountUI.s4.optOut();
+                eventlog(501462);
+            }
             break;
+        }
         default:
 
             // This is the main entry point for users who just had upgraded their accounts
@@ -4295,25 +4304,29 @@ accountUI.s4 = {
         }
 
         // Disable S4 feature
-        $('.disable-obj-storage', this.$container).rebind('click.openKeys', () => {
-            msgDialog(
-                `remove:!^${l.s4_accept_opts_out_btn}!${l.msg_dlg_cancel}`,
-                l.s4_obj_storage_opt_out,
-                l.s4_disable_feature_header,
-                l.s4_disable_feature_info, (yes) => {
-                    if (yes) {
-                        loadingDialog.show('s4optsout.s4r');
-                        s4.utils.optsOut()
-                            .then(() => {
-                                loadSubPage('fm');
-                                location.reload();
-                            })
-                            .catch(tell)
-                            .finally(() => loadingDialog.hide('s4optsout.s4r'));
-                    }
+        $('.disable-obj-storage', this.$container).rebind('click.openKeys', () => this.optOut());
+    },
+
+    optOut() {
+        'use strict';
+
+        msgDialog(
+            `remove:!^${l.s4_accept_opts_out_btn}!${l.msg_dlg_cancel}`,
+            l.s4_obj_storage_opt_out,
+            l.s4_disable_feature_header,
+            l.s4_disable_feature_info, (yes) => {
+                if (yes) {
+                    loadingDialog.show('s4optsout.s4r');
+                    s4.utils.optsOut()
+                        .then(() => {
+                            loadSubPage('fm');
+                            location.reload();
+                        })
+                        .catch(tell)
+                        .finally(() => loadingDialog.hide('s4optsout.s4r'));
                 }
-            );
-        });
+            }
+        );
     }
 };
 

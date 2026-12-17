@@ -26,7 +26,11 @@ class MegaCheckbox extends MegaComponent {
         subNode = document.createElement('label');
         subNode.className = 'checkbox-action';
         subNode.htmlFor = options.checkboxName;
-        subNode.textContent = options.labelTitle;
+
+        if (options.labelTitle) {
+            subNode.append(parseHTML(options.labelTitle));
+        }
+
         targetNode.appendChild(subNode);
 
         this.passedOnClick = options.onClick || false;
@@ -92,7 +96,8 @@ class MegaCheckbox extends MegaComponent {
     set labelTitle(name) {
         const label = this.domNode.querySelector('label');
         if (label) {
-            label.textContent = name;
+            label.textContent = '';
+            label.append(parseHTML(name));
         }
     }
 

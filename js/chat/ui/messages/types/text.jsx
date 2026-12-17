@@ -15,8 +15,45 @@ export default class Text extends AbstractGenericMessage {
     constructor(props) {
         super(props);
         this.state = {
-            editText: ''
+            editText: '',
+            editStart: false,
+            editTouched: false,
         };
+    }
+
+    componentDidMount() {
+        super.componentDidMount();
+        this.syncEditState();
+    }
+
+    componentDidUpdate() {
+        super.componentDidUpdate();
+        this.syncEditState();
+    }
+
+    syncEditState() {
+        const editing = this.props.isBeingEdited();
+
+        if (!this.state.editStart && editing) {
+            this.setState({
+                editStart: true,
+                editText: megaChat.plugins.emoticonsFilter.fromUtfToShort(this.props.message.textContents)
+            });
+        }
+        else if (this.state.editStart && !editing) {
+            this.setState({
+                editStart: false,
+                editTouched: false,
+                editText: ''
+            });
+        }
+        else if (editing && !this.state.editTouched) {
+            const editText = megaChat.plugins.emoticonsFilter.fromUtfToShort(this.props.message.textContents);
+            if (editText === this.state.editText) {
+                return;
+            }
+            this.setState({ editText });
+        }
     }
 
     isRichPreview(message) {
@@ -278,7 +315,7 @@ export default class Text extends AbstractGenericMessage {
                 <TypingArea
                     iconClass="small-icon writing-pen textarea-icon"
                     initialText={msgContents}
-                    text={this.state.editText || msgContents}
+                    text={this.state.editText}
                     chatRoom={chatRoom}
                     showButtons={true}
                     editing={true}
@@ -300,7 +337,7 @@ export default class Text extends AbstractGenericMessage {
                     }}
                     onResized={this.props.onResized ? this.props.onResized : false}
                     onValueChanged={val => {
-                        this.setState({editText: val});
+                        this.setState({editText: val, editTouched: true});
                     }}
                 />
             );

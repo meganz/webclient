@@ -4591,7 +4591,6 @@ ChatRoom.prototype.activateWindow = function () {
   loadSubPage(self.getRoomUrl());
 };
 ChatRoom.prototype.hide = function () {
-  let _tmp;
   if (d) {
     this.logger.debug(' ---- hide', this.isCurrentlyActive);
   }
@@ -4601,7 +4600,7 @@ ChatRoom.prototype.hide = function () {
     this.megaChat.currentlyOpenedChat = null;
   }
   let tmp = this.megaChat.rootDOMNode.querySelector(`.conversation-panel[data-room-id="${this.chatId}"]`);
-  (_tmp = tmp) == null || _tmp.classList.add('hidden');
+  tmp == null || tmp.classList.add('hidden');
   if (tmp = document.getElementById(`conversation_${this.roomId}`)) {
     tmp.classList.remove('active');
   }
@@ -5655,13 +5654,16 @@ const chatRoom = null && {
 
 "use strict";
 REQ_.d(EXP_, {
+LP: () => getUniqueId,
+N9: () => timing,
+Zz: () => compose,
+hG: () => SoonFcWrap,
 u9: () => ContactAwareComponent,
 w9: () => MegaRenderMixin
 });
 
 const _applyDecoratedDescriptor0__ = REQ_(793);
 const react_dom1__ = REQ_(206);
-const react_dom1 = REQ_.n(react_dom1__);
 const react2__ = REQ_(594);
 const react2 = REQ_.n(react2__);
 
@@ -6418,13 +6420,6 @@ class ContactAwareComponent extends MegaRenderMixin {
 }
 ContactAwareComponent.unavailableAvatars = Object.create(null);
 ContactAwareComponent.unavailableNames = Object.create(null);
-REQ_.d(EXP_, [
-"LP", 0, getUniqueId,
-"N9", 0, timing,
-"Zz", 0, compose,
-"hG", 0, SoonFcWrap
-]);
-
 
 },
 
@@ -7238,9 +7233,9 @@ class ContactButton extends _mixins2__.u9 {
               } else {
                 M.inviteContact(M.u[u_handle].m, email);
                 const title = l[150];
-                const msg = l[5898].replace('[X]', email);
+                const msg = l[5898].replace('[X]', escapeHTML(email));
                 closeDialog();
-                msgDialog('info', title, msg.replace('[X]', email));
+                msgDialog('info', title, msg);
               }
             }).catch(() => {
               const {
@@ -10832,6 +10827,15 @@ function CustomRadioButton({
     onChange
   })));
 }
+;// EXTERNAL MODULE: ./js/ui/dropdowns.jsx
+dropdowns_namespaceFn();
+
+;// EXTERNAL MODULE: ./js/chat/ui/contacts.jsx
+contacts_namespaceFn();
+
+;// EXTERNAL MODULE: ./js/ui/perfectScrollbar.jsx
+perfectScrollbar_namespaceFn();
+
 ;// ./js/ui/accordion.jsx
 const React = React_namespaceFn();
 
@@ -10922,7 +10926,7 @@ class Accordion extends mixins.w9 {
     }, accordionPanels);
   }
 }
-
+;
 ;// ./js/chat/ui/participantsList.jsx
 
 
@@ -11548,7 +11552,7 @@ class IncSharesAccordionPanel extends mixins.w9 {
     }, contents));
   }
 }
-
+;
 ;// ./js/chat/ui/chatlinkDialog.jsx
 
 
@@ -11889,14 +11893,13 @@ class Loading extends REaCt()().Component {
     megaChat.unbind(`onLocalMediaQueryError.${Loading.NAMESPACE}`);
   }
   componentDidMount() {
-    let _notify, _alarm;
     document.dispatchEvent(new Event('closeDropdowns'));
     if ($.dialog) {
       closeDialog == null || closeDialog();
     }
     mega.ui.mInfoPanel.hide();
-    (_notify = notify) == null || _notify.closePopup();
-    (_alarm = alarm) == null || _alarm.hideAllWarningPopups();
+    notify == null || notify.closePopup();
+    alarm == null || alarm.hideAllWarningPopups();
     document.querySelectorAll('.js-dropdown-account').forEach(({
       classList
     }) => classList.contains('show') && classList.remove('show'));
@@ -12770,7 +12773,7 @@ class ChatOverlay extends REaCt()().Component {
     }, body));
   }
 }
-
+;
 ;// ./js/chat/ui/conversationpanel.jsx
 
 
@@ -20764,7 +20767,7 @@ class AltPartsConvMessage extends ConversationMessageMixin {
     return React.createElement("div", null, messages);
   }
 }
-
+;
 ;// ./js/chat/ui/messages/truncated.jsx
 const truncated_React = React_namespaceFn();
 const truncated_ContactsUI = contacts_namespaceFn();
@@ -20819,7 +20822,7 @@ class TruncatedMessage extends truncated_ConversationMessageMixin {
     }, l[8905])));
   }
 }
-
+;
 ;// ./js/chat/ui/messages/privilegeChange.jsx
 const privilegeChange_React = React_namespaceFn();
 const privilegeChange_ContactsUI = contacts_namespaceFn();
@@ -20891,7 +20894,7 @@ class PrivilegeChange extends privilegeChange_ConversationMessageMixin {
     return privilegeChange_React.createElement("div", null, messages);
   }
 }
-
+;
 ;// ./js/chat/ui/messages/topicChange.jsx
 const topicChange_React = React_namespaceFn();
 const topicChange_ContactsUI = contacts_namespaceFn();
@@ -20944,7 +20947,7 @@ class TopicChange extends topicChange_ConversationMessageMixin {
     return topicChange_React.createElement("div", null, messages);
   }
 }
-
+;
 ;// ./js/chat/ui/messages/closeOpenMode.jsx
 const closeOpenMode_React = React_namespaceFn();
 const closeOpenMode_ContactsUI = contacts_namespaceFn();
@@ -20995,7 +20998,7 @@ class CloseOpenModeMessage extends closeOpenMode_ConversationMessageMixin {
     }, l[20569])));
   }
 }
-
+;
 ;// ./js/chat/ui/messages/chatHandle.jsx
 const chatHandle_React = React_namespaceFn();
 const chatHandle_ContactsUI = contacts_namespaceFn();
@@ -21046,11 +21049,17 @@ class ChatHandleMessage extends chatHandle_ConversationMessageMixin {
     }, message.meta.handleUpdate === 1 ? l[20570] : l[20571])));
   }
 }
-
+;
 // EXTERNAL MODULE: ./js/chat/ui/messages/generic.jsx + 15 modules
 const generic = REQ_(756);
 // EXTERNAL MODULE: ./js/ui/perfectScrollbar.jsx
 const perfectScrollbar = REQ_(486);
+;// EXTERNAL MODULE: ./js/chat/ui/messages/mixin.jsx
+mixin_namespaceFn();
+
+;// EXTERNAL MODULE: ./js/chat/ui/contacts.jsx
+contacts_namespaceFn();
+
 ;// ./js/chat/ui/messages/retentionChange.jsx
 
 
@@ -29538,7 +29547,7 @@ class MetaRichpreviewLoading extends ConversationMessageMixin {
     }));
   }
 }
-
+;
 });
 
 // EXTERNAL MODULE: external "React"
@@ -29552,6 +29561,9 @@ const esm_extends = REQ_(168);
 React_namespaceFn();
 
 function REaCt() { return REaCt.c || (REaCt.c = REQ_.n(React_namespaceFn())); }
+;// EXTERNAL MODULE: ./js/chat/ui/messages/mixin.jsx
+mixin_namespaceFn();
+
 // EXTERNAL MODULE: ./js/chat/ui/contacts.jsx
 const ui_contacts = REQ_(251);
 // EXTERNAL MODULE: ./js/ui/utils.jsx
@@ -29962,7 +29974,7 @@ class Contact extends AbstractGenericMessage {
   constructor(...args) {
     super(...args);
     this.DIALOG = {
-      ADDED: addedEmail => msgDialog('info', l[150], l[5898].replace('[X]', addedEmail)),
+      ADDED: addedEmail => msgDialog('info', l[150], l[5898].replace('[X]', escapeHTML(addedEmail))),
       DUPLICATE: () => msgDialog('warningb', '', l[17545])
     };
   }
@@ -29981,8 +29993,21 @@ class Contact extends AbstractGenericMessage {
   _doAddContact(contactEmail) {
     return M.inviteContact(M.u[u_handle] ? M.u[u_handle].m : u_attr.email, contactEmail);
   }
-  _handleAddContact(contactEmail) {
+  async _handleAddContact(handle, cardEmail) {
     let _this$props$chatRoom;
+    let contactEmail = await M.syncContactEmail(handle, true).catch(nop);
+    if (!contactEmail) {
+      const owner = await api.req({
+        a: 'uk',
+        u: cardEmail
+      }).then(({
+        result
+      }) => result.u).catch(nop);
+      if (owner !== handle) {
+        return msgDialog('warninga', '', l.invalid_invitation_sent);
+      }
+      contactEmail = cardEmail;
+    }
     if ((_this$props$chatRoom = this.props.chatRoom) != null && _this$props$chatRoom.isAnonymous()) {
       return this._doAddContact(contactEmail).then(addedEmail => this.DIALOG.ADDED(addedEmail)).catch(this.DIALOG.DUPLICATE);
     }
@@ -30064,7 +30089,7 @@ class Contact extends AbstractGenericMessage {
     })), u_type && u_type > 2 && contact.u !== u_handle && !HAS_RELATIONSHIP && !is_eplusplus && REaCt()().createElement(dropdowns.DropdownItem, {
       icon: "sprite-fm-mono icon-add",
       label: l[71],
-      onClick: () => this._handleAddContact(contactEmail)
+      onClick: () => this._handleAddContact(contact.u, contactEmail)
     }), this._getContactDeleteButton(message)));
   }
   getContents() {
@@ -30086,12 +30111,11 @@ class Contact extends AbstractGenericMessage {
       if (!M.u[contact.u]) {
         M.u.set(contact.u, new MegaDataObject(MEGA_USER_STRUCT, {
           'u': contact.u,
-          'name': contact.name,
-          'm': contact.email ? contact.email : contactEmail,
+          'name': '',
+          'm': '',
           'c': undefined
         }));
-      } else if (M.u[contact.u] && !M.u[contact.u].m) {
-        M.u[contact.u].m = contact.email ? contact.email : contactEmail;
+        M.syncUsersFullname(contact.u).catch(dump);
       }
       contacts = [...contacts, REaCt()().createElement("div", {
         key: contact.u
@@ -30107,7 +30131,7 @@ class Contact extends AbstractGenericMessage {
         contact: M.u[contact.u]
       }) : null, REaCt()().createElement("div", {
         className: "user-card-email selectable-txt"
-      }, contactEmail)), REaCt()().createElement("div", {
+      }, M.u[contact.u].m)), REaCt()().createElement("div", {
         className: "message shared-data"
       }, REaCt()().createElement("div", {
         className: "data-block-view semi-big"
@@ -30779,7 +30803,7 @@ class MetaRichpreview extends metaRichpreview_ConversationMessageMixin {
     }, output);
   }
 }
-
+;
 ;// ./js/chat/ui/messages/types/partials/metaRichpreviewConfirmation.jsx
 const metaRichpreviewConfirmation_React = React_namespaceFn();
 const metaRichpreviewConfirmation_ConversationMessageMixin = mixin_namespaceFn().M;
@@ -30856,7 +30880,7 @@ class MetaRichprevConfirmation extends metaRichpreviewConfirmation_ConversationM
     })));
   }
 }
-
+;
 ;// ./js/chat/ui/messages/types/partials/geoLocation.jsx
 
 function GeoLocation(props) {
@@ -30904,6 +30928,9 @@ function GeoLocation(props) {
   }, "https://maps.google.com")))))));
 }
 const geoLocation = GeoLocation;
+;// ./js/chat/ui/messages/types/partials/metaRichPreviewLoading.jsx
+metaRichPreviewLoading_namespaceFn();
+
 ;// ./js/chat/ui/messages/types/partials/metaRichpreviewMegaLinks.jsx
 
 
@@ -31067,7 +31094,7 @@ class MetaRichpreviewMegaLinks extends mixin_namespaceFn().M {
     }, output);
   }
 }
-
+;
 // EXTERNAL MODULE: ./js/chat/ui/typingArea.jsx + 1 modules
 const typingArea = REQ_(795);
 // EXTERNAL MODULE: ./js/ui/perfectScrollbar.jsx
@@ -31089,8 +31116,41 @@ class Text extends AbstractGenericMessage {
   constructor(props) {
     super(props);
     this.state = {
-      editText: ''
+      editText: '',
+      editStart: false,
+      editTouched: false
     };
+  }
+  componentDidMount() {
+    super.componentDidMount();
+    this.syncEditState();
+  }
+  componentDidUpdate() {
+    super.componentDidUpdate();
+    this.syncEditState();
+  }
+  syncEditState() {
+    const editing = this.props.isBeingEdited();
+    if (!this.state.editStart && editing) {
+      this.setState({
+        editStart: true,
+        editText: megaChat.plugins.emoticonsFilter.fromUtfToShort(this.props.message.textContents)
+      });
+    } else if (this.state.editStart && !editing) {
+      this.setState({
+        editStart: false,
+        editTouched: false,
+        editText: ''
+      });
+    } else if (editing && !this.state.editTouched) {
+      const editText = megaChat.plugins.emoticonsFilter.fromUtfToShort(this.props.message.textContents);
+      if (editText === this.state.editText) {
+        return;
+      }
+      this.setState({
+        editText
+      });
+    }
   }
   isRichPreview(message) {
     return message.metaType === Message.MESSAGE_META_TYPE.RICH_PREVIEW;
@@ -31309,7 +31369,7 @@ class Text extends AbstractGenericMessage {
       messageDisplayBlock = REaCt()().createElement(typingArea.T, {
         iconClass: "small-icon writing-pen textarea-icon",
         initialText: msgContents,
-        text: this.state.editText || msgContents,
+        text: this.state.editText,
         chatRoom,
         showButtons: true,
         editing: true,
@@ -31334,7 +31394,8 @@ class Text extends AbstractGenericMessage {
         onResized: this.props.onResized ? this.props.onResized : false,
         onValueChanged: val => {
           this.setState({
-            editText: val
+            editText: val,
+            editTouched: true
           });
         }
       });
@@ -32214,7 +32275,7 @@ class ConversationMessageMixin extends _mixins1__.u9 {
     })) : null;
   }
 }
-
+;
 
 },
 
@@ -34900,7 +34961,6 @@ class GenericTableHeader extends mixins.w9 {
     const headerSortable = this.props.sortable !== false;
     const columnsRendered = [];
     for (let i = 0; i < columns.length; i++) {
-      var _colProps;
       let col = columns[i];
       let colProps;
       if (Array.isArray(col)) {
@@ -34932,7 +34992,7 @@ class GenericTableHeader extends mixins.w9 {
         }
       }, REaCt()().createElement("span", {
         className: sortable || ''
-      }, ((_colProps = colProps) == null ? void 0 : _colProps.label) || col.label), col.icon && REaCt()().createElement("i", {
+      }, (colProps == null ? void 0 : colProps.label) || col.label), col.icon && REaCt()().createElement("i", {
         className: `sprite-fm-mono ${  col.icon}`
       })));
     }
@@ -37465,12 +37525,12 @@ const PerfectScrollbar = (_dec = (0,_chat_mixins1__.hG)(30, true), _dec2 = (0,_c
 
 "use strict";
 REQ_.d(EXP_, {
+Ay: () => __WEBPACK_DEFAULT_EXPORT__,
 P9: () => ParsedHTML
 });
 const react0__ = REQ_(594);
 const react0 = REQ_.n(react0__);
 const react_dom1__ = REQ_(206);
-const react_dom1 = REQ_.n(react_dom1__);
 const _chat_mixins_js2__ = REQ_(137);
 
 
@@ -37618,7 +37678,6 @@ const __WEBPACK_DEFAULT_EXPORT__ = {
   OFlowParsedHTML
 };
 REQ_.d(EXP_, [
-"Ay", 0, __WEBPACK_DEFAULT_EXPORT__,
 "T9", 0, withOverflowObserver,
 "lI", 0, reactStringWrap,
 "oM", 0, OFlowParsedHTML,
@@ -37660,7 +37719,7 @@ function _applyDecoratedDescriptor(i, e, r, n, l) {
     return n(i, e, r) || r;
   }, a), l && void 0 !== a.initializer && (a.value = a.initializer ? a.initializer.call(l) : void 0, a.initializer = void 0), void 0 === a.initializer ? (Object.defineProperty(i, e, a), null) : a;
 }
-
+;
 
 },
 
@@ -37680,7 +37739,7 @@ function _extends() {
     return n;
   }, _extends.apply(null, arguments);
 }
-
+;
 
 }
 
@@ -37746,7 +37805,7 @@ function _extends() {
 			while(i < definition.length) {
 				var key = definition[i++];
 				const binding = definition[i++];
-				const descriptor = binding === 0 ? { enumerable: true, value: definition[i++] } : { enumerable: true, get: binding };
+				const descriptor = binding ? { enumerable: true, get: binding } : { enumerable: true, value: definition[i++] };
 				if(!REQ_.o(exports, key)) Object.defineProperty(exports, key, descriptor);
 			}
 		} else {
@@ -37764,8 +37823,7 @@ function _extends() {
 	
 	// define __esModule on exports
 	REQ_.r = (exports) => {
-		Object.defineProperty(exports, Symbol.toStringTag, { value: 'Module' });
-		Object.defineProperty(exports, '__esModule', { value: true });
+		Object.defineProperties(exports, { [Symbol.toStringTag]: { value: 'Module' }, __esModule: { value: true } });
 	};
 	
 

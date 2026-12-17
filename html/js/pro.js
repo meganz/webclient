@@ -787,6 +787,12 @@ var pro = {
         // If their payment was successful, redirect to account page to show new Pro Plan
         if (success) {
 
+            // Upgraded via /s4-trial link
+            if (sessionStorage.s4trial) {
+                delete sessionStorage.s4trial;
+                eventlog(501461);
+            }
+
             // Make sure it fetches new account data on reload
             if (M.account) {
                 M.account.lastupdate = 0;

@@ -125,6 +125,10 @@
     font: var(--mobile-font-caption-large-semibold);
 }
 
+.s4.fm-activate-section .banner p.nobr br {
+    display: none;
+}
+
 .s4.fm-activate-section .banner h3 + p {
     padding: 12px 0 0;
 }
@@ -140,6 +144,9 @@
     margin-inline-start: 10px;
     margin: 32px 0 0;
     min-width: 320px;
+}
+.s4.fm-activate-section .banner .btns + p {
+    margin: 12px 0 0;
 }
 
 .s4.fm-activate-section .banner button {
@@ -277,4 +284,194 @@
 
 .s4.fm-activate-section .footer a {
     font: var(--mobile-font-caption-large-semibold);
+}
+
+
+/* Free trial start/expire dialog */
+
+body.web-desktop .mega-sheet.s4-trial-dialog .sheet {
+    color: var(--mobile-text-secondary);
+    font: var(--mobile-font-caption-large-regular);
+    max-width: 640px;
+}
+
+.mega-sheet.s4-trial-dialog .cn-wrap > * + * {
+    margin-top: 24px;
+}
+
+.mega-sheet.s4-trial-dialog h5 {
+    color: var(--mobile-text-primary);
+    font: var(--mobile-font-copy-semibold);
+    margin: 0;
+    padding: 0;
+}
+
+.mega-sheet.s4-trial-dialog p {
+    margin: 0;
+    padding: 0;
+}
+
+.mega-sheet.s4-trial-dialog p.secondary,
+.mega-sheet.s4-trial-dialog .mega-checkbox .checkbox-action {
+    color: var(--mobile-text-secondary);
+    font: var(--mobile-font-caption-large-regular);
+}
+
+.mega-sheet.s4-trial-dialog .plans {
+    display: grid;
+    gap: 12px;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 120px), 1fr));
+}
+
+.mega-sheet.s4-trial-dialog .plans .plan {
+    background: var(--mobile-surface-2);
+    border-radius: 12px;
+    box-sizing: border-box;
+    color: var(--mobile-text-secondary);
+    display: flex;
+    flex-direction: column;
+    font: var(--mobile-font-caption-large-regular);
+    overflow: hidden;
+    padding: 16px;
+}
+
+.mega-sheet.s4-trial-dialog .plans .plan .val {
+    color: var(--mobile-text-primary);
+    display: flex;
+    flex: 1 1 auto;
+    font: var(--mobile-font-heading-h3);
+}
+
+.mega-sheet.s4-trial-dialog .plans .plan .val i {
+    --icon-size: 20px;
+    animation: rotate 0.8s infinite linear;
+    margin: auto 0;
+}
+
+.mega-sheet.s4-trial-dialog .plans .plan * ~ * {
+    margin-top: 4px;
+}
+
+.mega-sheet.s4-trial-dialog .chips-wrap .chips {
+    display: flex;
+    flex-wrap: wrap;
+}
+
+.mega-sheet.s4-trial-dialog .chips-wrap p {
+    padding: 12px 0 4px;
+}
+
+.mega-sheet.s4-trial-dialog .chips-wrap button {
+    border-radius: var(--mobile-border-radius-large);
+    height: 24px;
+    overflow: hidden;
+    padding: 3px 12px;
+    margin: 8px 0 0;
+    margin-inline-end: 8px;
+    min-width: 0;
+}
+.mega-sheet.s4-trial-dialog .chips-wrap button .text-box-wrapper {
+    overflow: hidden;
+}
+
+.mega-sheet.s4-trial-dialog .chips-wrap button .primary-text {
+    font: var(--mobile-font-caption-large-regular);
+    overflow: hidden;
+    max-width: 100%;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+.mega-sheet.s4-trial-dialog .chips-wrap button i {
+    display: none;
+}
+
+.mega-sheet.s4-trial-dialog .chips-wrap button.selected,
+.mega-sheet.s4-trial-dialog .chips-wrap button.selected:hover {
+    background: var(--mobile-brand-container-default);
+}
+
+.mega-sheet.s4-trial-dialog .chips-wrap button.selected .primary-text {
+    color: var(--mobile-brand-on-container);
+}
+
+.mega-sheet.s4-trial-dialog .chips-wrap button.selected i {
+    --icon-size: 16px;
+    --mask-color: var(--mobile-brand-on-container);
+    display: block;
+}
+
+.mega-sheet.s4-trial-dialog .checkbox-action a {
+    text-decoration: underline;
+}
+
+.mega-sheet.s4-trial-dialog .checkbox-action a:hover {
+    text-decoration: none;
+}
+
+/* Expiry dialog */
+
+.mega-sheet.s4-trial-dialog .image .icon {
+    --icon-size: 40px;
+    --mask-color: var(--mobile-support-warning);
+}
+
+.mega-sheet.s4-trial-dialog .plan-btns-grid {
+    display: grid;
+    gap: 4px;
+    grid-template-columns: 1fr;
+}
+
+.mega-sheet.s4-trial-dialog .plan-btns-grid button {
+    align-items: center;
+    background: var(--mobile-surface-1);
+    border: 1ps solid var(--mobile-border-subtle);
+    border-radius: 12px;
+    color: var(--mobile-text-secondary);
+    cursor: pointer;
+    display: inline-flex;
+    flex-flow: row nowrap;
+    font: var(--mobile-font-caption-large-regular);
+    padding: 14px 16px;
+}
+
+.mega-sheet.s4-trial-dialog .plan-btns-grid button:hover {
+    background: var(--mobile-neutral-container-default);
+}
+
+.mega-sheet.s4-trial-dialog .plan-btns-grid button.selected {
+    background: var(--mobile-neutral-container-hover);
+    border: 1ps solid var(--mobile-border-subtle-selected);
+}
+
+.mega-sheet.s4-trial-dialog .plan-btns-grid i {
+    --icon-size: 20px;
+    --mask-color: var(--mobile-icon-primary);
+    margin-inline-start: 12px;
+}
+
+.mega-sheet.s4-trial-dialog .plan-btns-grid button .name-wrap {
+    align-items: center;
+    display: flex;
+    flex: 1 1 auto;
+}
+
+.mega-sheet.s4-trial-dialog .plan-btns-grid button .info-wrap {
+    display: block;
+    flex: 1 1 auto;
+    text-align: start;
+}
+
+.mega-sheet.s4-trial-dialog .plan-btns-grid button .name {
+    color: var(--mobile-text-primary);
+    font: var(--mobile-font-copy-semibold);
+    margin: 0 0 2px;
+}
+
+.mega-sheet.s4-trial-dialog .plan-btns-grid button .badge {
+    background: var(--mobile-brand-default);
+    border-radius: 2px;
+    color: var(--mobile-text-on-color);
+    font: var(--mobile-font-caption-small-semibold);
+    margin-inline-start: 8px;
+    padding: 2px 4px;
 }
